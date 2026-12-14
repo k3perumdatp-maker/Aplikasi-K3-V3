@@ -1,0 +1,8 @@
+{
+  "name": "Remix Aplikasi Laporan Tim K3 — Perumda Tirta Patriot",
+  "description": "Sistem pelaporan, inspeksi checklist, pemantauan kejadian, kegiatan K3, APD/infrastruktur, dan master data dinamis Tim K3 Perumda Tirta Patriot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

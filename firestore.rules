@@ -1,0 +1,932 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasRoleDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/user_roles/$(request.auth.uid));
+    }
+
+    function roleData() {
+      return get(/databases/$(database)/documents/user_roles/$(request.auth.uid)).data;
+    }
+
+    function isActiveRole() {
+      return hasRoleDoc() && roleData().active == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'k3perumdatp@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (isActiveRole() && roleData().role in ['Administrator', 'Penanggung Jawab K3', 'Ketua Tim K3'])
+      );
+    }
+
+    function isK3Verifier() {
+      return isAdmin() || (isActiveRole() && roleData().role in ['Sekretaris Tim K3', 'Koordinator']);
+    }
+
+    function isTeamMember() {
+      return isK3Verifier() || (
+        isSignedIn() && (
+          exists(/databases/$(database)/documents/team_members/$(request.auth.uid)) ||
+          (isActiveRole() && roleData().role == 'Anggota Tim K3')
+        )
+      );
+    }
+
+    function isExecutive() {
+      return isActiveRole() && roleData().role == 'Direksi / Manajemen';
+    }
+
+    function isUnitHeadFor(kodeBagian) {
+      return isActiveRole() && roleData().role == 'Kepala Unit' && roleData().unitKode == kodeBagian;
+    }
+
+    function isFinanceUnitHead() {
+      return isActiveRole() && roleData().role == 'Kepala Unit' && roleData().unitKode == 'BG-04';
+    }
+
+    function isInvestmentApprover() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'k3perumdatp@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (isActiveRole() && roleData().role in ['Administrator', 'Penanggung Jawab K3'])
+      );
+    }
+
+    function isInvestmentEvaluator() {
+      return isInvestmentApprover() || (isActiveRole() && roleData().role in ['Ketua Tim K3', 'Sekretaris Tim K3', 'Koordinator']);
+    }
+
+    function isValidStatusTL(val) {
+      return val in ['Open', 'In Progress', 'Closed', 'Overdue'];
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidRoleName(r) {
+      return r in [
+        'Administrator',
+        'Penanggung Jawab K3',
+        'Ketua Tim K3',
+        'Sekretaris Tim K3',
+        'Koordinator',
+        'Anggota Tim K3',
+        'Kepala Unit',
+        'Direksi / Manajemen'
+      ];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'linkedWorkerId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) && data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('linkedWorkerId' in data) || (data.linkedWorkerId is string && data.linkedWorkerId.size() <= 32)) &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUserRoleAssignment(data) {
+      return data.keys().hasAll(['uid', 'email', 'nama', 'jabatan', 'role', 'unitKode', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'nama', 'jabatan', 'role', 'unitKode', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120 &&
+        data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 120 &&
+        isValidRoleName(data.role) &&
+        data.unitKode is string && data.unitKode.size() >= 2 && data.unitKode.size() <= 24 &&
+        data.active is bool &&
+        isValidId(data.assignedBy) &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidInspection(data) {
+      return data.keys().hasAll([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'kodeForm', 'jenisInspeksi',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'idInspektor', 'namaInspektor', 'tingkatRisiko', 'statusTL',
+          'totalItem', 'itemSesuai', 'itemTidakSesuai', 'skorKepatuhan',
+          'hasilChecklist', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'kodeForm', 'jenisInspeksi',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea', 'zona', 'asetKode',
+          'idInspektor', 'namaInspektor', 'tingkatRisiko', 'statusTL',
+          'totalItem', 'itemSesuai', 'itemTidakSesuai', 'skorKepatuhan',
+          'catatan', 'tindakLanjut', 'rekomendasi', 'fotoDataUrl', 'dokumentasiTambahan',
+          'hasilChecklist', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorLaporan is string && data.nomorLaporan.size() >= 2 && data.nomorLaporan.size() <= 64 &&
+        isValidDateString(data.tanggal) &&
+        data.periodeBulan is int && data.periodeBulan >= 1 && data.periodeBulan <= 12 &&
+        data.kodeForm is string && data.kodeForm.size() >= 2 && data.kodeForm.size() <= 40 &&
+        data.jenisInspeksi is string && data.jenisInspeksi.size() >= 2 && data.jenisInspeksi.size() <= 120 &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        (!('zona' in data) || (data.zona is string && data.zona.size() <= 80)) &&
+        (!('asetKode' in data) || (data.asetKode is string && data.asetKode.size() <= 64)) &&
+        data.idInspektor is string && data.idInspektor.size() >= 1 && data.idInspektor.size() <= 40 &&
+        data.namaInspektor is string && data.namaInspektor.size() >= 2 && data.namaInspektor.size() <= 120 &&
+        data.tingkatRisiko is string && data.tingkatRisiko.size() >= 2 && data.tingkatRisiko.size() <= 40 &&
+        isValidStatusTL(data.statusTL) &&
+        data.totalItem is int && data.totalItem >= 0 && data.totalItem <= 100 &&
+        data.itemSesuai is int && data.itemSesuai >= 0 && data.itemSesuai <= 100 &&
+        data.itemTidakSesuai is int && data.itemTidakSesuai >= 0 && data.itemTidakSesuai <= 100 &&
+        data.skorKepatuhan is number && data.skorKepatuhan >= 0 && data.skorKepatuhan <= 100 &&
+        (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 1000)) &&
+        (!('tindakLanjut' in data) || (data.tindakLanjut is string && data.tindakLanjut.size() <= 1000)) &&
+        (!('rekomendasi' in data) || (data.rekomendasi is string && data.rekomendasi.size() <= 1000)) &&
+        (!('fotoDataUrl' in data) || (data.fotoDataUrl is string && data.fotoDataUrl.size() <= 220000)) &&
+        (!('dokumentasiTambahan' in data) || (data.dokumentasiTambahan is list && data.dokumentasiTambahan.size() <= 4)) &&
+        data.hasilChecklist is list && data.hasilChecklist.size() <= 40 &&
+        (data.hasilChecklist.size() == 0 || data.hasilChecklist[0] is map) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidAparInspection(data) {
+      return data.keys().hasAll([
+          'idInspeksiApar', 'idInspeksi', 'noLaporan', 'tanggalInspeksi', 'periodeBulan',
+          'kelompok', 'subUnit', 'unitKerja', 'kodeBagian', 'kodeApar', 'manoMeter',
+          'fisikTabung', 'pinPengaman', 'selangNozzle', 'status', 'inspektor',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idInspeksiApar', 'idInspeksi', 'noLaporan', 'tanggalInspeksi', 'periodeBulan',
+          'kelompok', 'subUnit', 'unitKerja', 'kodeBagian', 'jenisApar', 'ukuran',
+          'volume', 'satuan', 'kodeApar', 'tglPengisian', 'labelApar', 'manoMeter',
+          'fisikTabung', 'pinPengaman', 'selangNozzle', 'status', 'keterangan',
+          'fotoDataUrl', 'dokumentasiBagian',
+          'inspektor', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.idInspeksiApar is string && data.idInspeksiApar.size() >= 3 && data.idInspeksiApar.size() <= 64 &&
+        data.idInspeksi is string && data.idInspeksi.size() >= 3 && data.idInspeksi.size() <= 64 &&
+        data.noLaporan is string && data.noLaporan.size() >= 3 && data.noLaporan.size() <= 64 &&
+        isValidDateString(data.tanggalInspeksi) &&
+        data.periodeBulan is int && data.periodeBulan >= 1 && data.periodeBulan <= 12 &&
+        data.kelompok is string && data.kelompok.size() <= 100 &&
+        data.subUnit is string && data.subUnit.size() <= 120 &&
+        data.unitKerja is string && data.unitKerja.size() <= 160 &&
+        data.kodeBagian is string && data.kodeBagian.size() <= 40 &&
+        (!('jenisApar' in data) || (data.jenisApar is string && data.jenisApar.size() <= 60)) &&
+        (!('ukuran' in data) || (data.ukuran is string && data.ukuran.size() <= 40)) &&
+        (!('volume' in data) || (data.volume is int && data.volume >= 0 && data.volume <= 1000)) &&
+        (!('satuan' in data) || (data.satuan is string && data.satuan.size() <= 30)) &&
+        data.kodeApar is string && data.kodeApar.size() >= 3 && data.kodeApar.size() <= 64 &&
+        (!('tglPengisian' in data) || (data.tglPengisian is string && data.tglPengisian.size() <= 20)) &&
+        (!('labelApar' in data) || (data.labelApar is string && data.labelApar.size() <= 30)) &&
+        data.manoMeter is string && data.manoMeter.size() <= 30 &&
+        data.fisikTabung is string && data.fisikTabung.size() <= 20 &&
+        data.pinPengaman is string && data.pinPengaman.size() <= 20 &&
+        data.selangNozzle is string && data.selangNozzle.size() <= 20 &&
+        data.status in ['OK', 'TEMUAN'] &&
+        (!('keterangan' in data) || (data.keterangan is string && data.keterangan.size() <= 500)) &&
+        (!('fotoDataUrl' in data) || (data.fotoDataUrl is string && data.fotoDataUrl.size() <= 220000)) &&
+        (!('dokumentasiBagian' in data) || (
+          data.dokumentasiBagian is map &&
+          data.dokumentasiBagian.keys().hasOnly(['manometer', 'fisikTabung', 'pinPengaman', 'selangNozzle'])
+        )) &&
+        data.inspektor is string && data.inspektor.size() <= 120 &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkHourPeriod(data) {
+      return data.keys().hasAll([
+          'idPeriode', 'tahun', 'bulanKe', 'namaBulan', 'tglMulai', 'tglSelesai',
+          'hariKerja', 'jamPerHari', 'deltaPekerja', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idPeriode', 'tahun', 'bulanKe', 'namaBulan', 'tglMulai', 'tglSelesai',
+          'hariKerja', 'jamPerHari', 'deltaPekerja', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.idPeriode is string && data.idPeriode.size() >= 3 && data.idPeriode.size() <= 40 &&
+        data.tahun is int && data.tahun >= 2020 && data.tahun <= 2100 &&
+        data.bulanKe is int && data.bulanKe >= 1 && data.bulanKe <= 12 &&
+        data.namaBulan is string && data.namaBulan.size() >= 2 && data.namaBulan.size() <= 30 &&
+        data.tglMulai is string && data.tglMulai.size() <= 16 &&
+        data.tglSelesai is string && data.tglSelesai.size() <= 16 &&
+        data.hariKerja is int && data.hariKerja >= 0 && data.hariKerja <= 366 &&
+        data.jamPerHari is int && data.jamPerHari >= 0 && data.jamPerHari <= 24 &&
+        data.deltaPekerja is int && data.deltaPekerja >= -5000 && data.deltaPekerja <= 10000 &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidIncident(data) {
+      return data.keys().hasAll([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'jenisKejadian',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'penyebabLangsung', 'tingkatRisiko', 'sumberData', 'deskripsi',
+          'penanggungJawab', 'statusTL', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'jenisKejadian',
+          'kategoriKecelakaan', 'hariKerjaHilang', 'idRefInspeksi',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'penyebabLangsung', 'tingkatRisiko', 'sumberData', 'pelapor', 'deskripsi',
+          'tindakanPerbaikan', 'penanggungJawab', 'targetSelesai', 'fotoDataUrl', 'statusTL',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorLaporan is string && data.nomorLaporan.size() >= 3 && data.nomorLaporan.size() <= 64 &&
+        isValidDateString(data.tanggal) &&
+        data.periodeBulan is int && data.periodeBulan >= 1 && data.periodeBulan <= 12 &&
+        data.jenisKejadian is string && data.jenisKejadian.size() >= 2 && data.jenisKejadian.size() <= 80 &&
+        (!('kategoriKecelakaan' in data) || (data.kategoriKecelakaan is string && data.kategoriKecelakaan.size() <= 60)) &&
+        (!('hariKerjaHilang' in data) || (data.hariKerjaHilang is int && data.hariKerjaHilang >= 0 && data.hariKerjaHilang <= 10000)) &&
+        (!('idRefInspeksi' in data) || (data.idRefInspeksi is string && data.idRefInspeksi.size() <= 64)) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.penyebabLangsung is string && data.penyebabLangsung.size() >= 1 && data.penyebabLangsung.size() <= 100 &&
+        data.tingkatRisiko is string && data.tingkatRisiko.size() >= 2 && data.tingkatRisiko.size() <= 40 &&
+        data.sumberData is string && data.sumberData.size() >= 2 && data.sumberData.size() <= 40 &&
+        (!('pelapor' in data) || (data.pelapor is string && data.pelapor.size() <= 120)) &&
+        data.deskripsi is string && data.deskripsi.size() >= 3 && data.deskripsi.size() <= 2500 &&
+        (!('tindakanPerbaikan' in data) || (data.tindakanPerbaikan is string && data.tindakanPerbaikan.size() <= 2500)) &&
+        data.penanggungJawab is string && data.penanggungJawab.size() >= 1 && data.penanggungJawab.size() <= 120 &&
+        (!('targetSelesai' in data) || (data.targetSelesai is string && data.targetSelesai.size() <= 20)) &&
+        (!('fotoDataUrl' in data) || (data.fotoDataUrl is string && data.fotoDataUrl.size() <= 220000)) &&
+        isValidStatusTL(data.statusTL) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'jenisKegiatan',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'idPelaksana', 'namaPelaksana', 'jumlahPeserta', 'uraian',
+          'statusTL', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'jenisKegiatan', 'kategoriPeserta',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'idPelaksana', 'namaPelaksana', 'jumlahPeserta',
+          'materi', 'daftarHadir', 'evaluasi', 'skorEvaluasi', 'uraian', 'fotoDataUrl',
+          'statusTL', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorLaporan is string && data.nomorLaporan.size() >= 3 && data.nomorLaporan.size() <= 64 &&
+        isValidDateString(data.tanggal) &&
+        data.periodeBulan is int && data.periodeBulan >= 1 && data.periodeBulan <= 12 &&
+        data.jenisKegiatan is string && data.jenisKegiatan.size() >= 2 && data.jenisKegiatan.size() <= 120 &&
+        (!('kategoriPeserta' in data) || (data.kategoriPeserta is string && data.kategoriPeserta.size() <= 60)) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.idPelaksana is string && data.idPelaksana.size() >= 1 && data.idPelaksana.size() <= 40 &&
+        data.namaPelaksana is string && data.namaPelaksana.size() >= 2 && data.namaPelaksana.size() <= 120 &&
+        data.jumlahPeserta is int && data.jumlahPeserta >= 0 && data.jumlahPeserta <= 5000 &&
+        (!('materi' in data) || (data.materi is string && data.materi.size() <= 500)) &&
+        (!('daftarHadir' in data) || (data.daftarHadir is string && data.daftarHadir.size() <= 1500)) &&
+        (!('evaluasi' in data) || (data.evaluasi is string && data.evaluasi.size() <= 500)) &&
+        (!('skorEvaluasi' in data) || (data.skorEvaluasi is number && data.skorEvaluasi >= 0 && data.skorEvaluasi <= 100)) &&
+        data.uraian is string && data.uraian.size() >= 3 && data.uraian.size() <= 1500 &&
+        (!('fotoDataUrl' in data) || (data.fotoDataUrl is string && data.fotoDataUrl.size() <= 220000)) &&
+        isValidStatusTL(data.statusTL) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidPpeRecord(data) {
+      return data.keys().hasAll([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'itemApd',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'jumlahBaik', 'jumlahRusak', 'jumlahKurang', 'pemeriksa',
+          'statusTL', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorLaporan', 'tanggal', 'periodeBulan', 'itemApd',
+          'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'jumlahBaik', 'jumlahRusak', 'jumlahKurang', 'pemeriksa',
+          'kebutuhanTindakan', 'statusTL', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorLaporan is string && data.nomorLaporan.size() >= 3 && data.nomorLaporan.size() <= 64 &&
+        isValidDateString(data.tanggal) &&
+        data.periodeBulan is int && data.periodeBulan >= 1 && data.periodeBulan <= 12 &&
+        data.itemApd is string && data.itemApd.size() >= 2 && data.itemApd.size() <= 100 &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.jumlahBaik is int && data.jumlahBaik >= 0 && data.jumlahBaik <= 10000 &&
+        data.jumlahRusak is int && data.jumlahRusak >= 0 && data.jumlahRusak <= 10000 &&
+        data.jumlahKurang is int && data.jumlahKurang >= 0 && data.jumlahKurang <= 10000 &&
+        data.pemeriksa is string && data.pemeriksa.size() >= 2 && data.pemeriksa.size() <= 120 &&
+        (!('kebutuhanTindakan' in data) || (data.kebutuhanTindakan is string && data.kebutuhanTindakan.size() <= 1000)) &&
+        isValidStatusTL(data.statusTL) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidHiradc(data) {
+      return data.keys().hasAll([
+          'nomorDokumen', 'tanggal', 'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'aktivitasPekerjaan', 'sumberBahaya', 'kategoriBahaya', 'risikoDampak',
+          'likelihood', 'severity', 'skorRisiko', 'tingkatRisiko',
+          'hierarkiPengendalian', 'rencanaPengendalian',
+          'residualLikelihood', 'residualSeverity', 'residualSkor', 'residualTingkat',
+          'picPengendalian', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorDokumen', 'tanggal', 'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+          'aktivitasPekerjaan', 'sumberBahaya', 'kategoriBahaya', 'risikoDampak',
+          'likelihood', 'severity', 'skorRisiko', 'tingkatRisiko',
+          'hierarkiPengendalian', 'rencanaPengendalian',
+          'residualLikelihood', 'residualSeverity', 'residualSkor', 'residualTingkat',
+          'picPengendalian', 'targetEvaluasi', 'catatanEvaluasi', 'status',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorDokumen is string && data.nomorDokumen.size() >= 3 && data.nomorDokumen.size() <= 64 &&
+        isValidDateString(data.tanggal) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.aktivitasPekerjaan is string && data.aktivitasPekerjaan.size() >= 3 && data.aktivitasPekerjaan.size() <= 300 &&
+        data.sumberBahaya is string && data.sumberBahaya.size() >= 3 && data.sumberBahaya.size() <= 300 &&
+        data.kategoriBahaya is string && data.kategoriBahaya.size() >= 2 && data.kategoriBahaya.size() <= 80 &&
+        data.risikoDampak is string && data.risikoDampak.size() >= 3 && data.risikoDampak.size() <= 500 &&
+        data.likelihood is int && data.likelihood >= 1 && data.likelihood <= 5 &&
+        data.severity is int && data.severity >= 1 && data.severity <= 5 &&
+        data.skorRisiko is int && data.skorRisiko >= 1 && data.skorRisiko <= 25 &&
+        data.tingkatRisiko is string && data.tingkatRisiko.size() >= 2 && data.tingkatRisiko.size() <= 40 &&
+        data.hierarkiPengendalian is string && data.hierarkiPengendalian.size() >= 2 && data.hierarkiPengendalian.size() <= 80 &&
+        data.rencanaPengendalian is string && data.rencanaPengendalian.size() >= 3 && data.rencanaPengendalian.size() <= 1000 &&
+        data.residualLikelihood is int && data.residualLikelihood >= 1 && data.residualLikelihood <= 5 &&
+        data.residualSeverity is int && data.residualSeverity >= 1 && data.residualSeverity <= 5 &&
+        data.residualSkor is int && data.residualSkor >= 1 && data.residualSkor <= 25 &&
+        data.residualTingkat is string && data.residualTingkat.size() >= 2 && data.residualTingkat.size() <= 40 &&
+        data.picPengendalian is string && data.picPengendalian.size() >= 2 && data.picPengendalian.size() <= 120 &&
+        (!('targetEvaluasi' in data) || (data.targetEvaluasi is string && data.targetEvaluasi.size() <= 20)) &&
+        (!('catatanEvaluasi' in data) || (data.catatanEvaluasi is string && data.catatanEvaluasi.size() <= 600)) &&
+        data.status in ['Aktif', 'Perlu Review', 'Terkendali'] &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidCapa(data) {
+      return data.keys().hasAll([
+          'nomorCapa', 'sumberModul', 'tanggalIdentifikasi', 'kodeBagian', 'namaBagian',
+          'kodeArea', 'namaArea', 'deskripsiTemuan', 'tingkatRisiko', 'tahap',
+          'picNama', 'targetSelesai', 'riwayat', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorCapa', 'sumberModul', 'referensiNomor', 'tanggalIdentifikasi', 'kodeBagian', 'namaBagian',
+          'kodeArea', 'namaArea', 'deskripsiTemuan', 'tingkatRisiko', 'tahap',
+          'picNama', 'targetSelesai', 'rencanaPerbaikan', 'catatanVerifikasi', 'verifikator',
+          'fotoSebelumDataUrl', 'fotoSesudahDataUrl', 'riwayat', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorCapa is string && data.nomorCapa.size() >= 3 && data.nomorCapa.size() <= 64 &&
+        data.sumberModul in ['Inspeksi', 'Pelaporan', 'HIRADC', 'Audit', 'Darurat'] &&
+        (!('referensiNomor' in data) || (data.referensiNomor is string && data.referensiNomor.size() <= 64)) &&
+        isValidDateString(data.tanggalIdentifikasi) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.deskripsiTemuan is string && data.deskripsiTemuan.size() >= 3 && data.deskripsiTemuan.size() <= 1000 &&
+        data.tingkatRisiko is string && data.tingkatRisiko.size() >= 2 && data.tingkatRisiko.size() <= 40 &&
+        data.tahap in ['Identifikasi', 'Penilaian', 'Penugasan PIC', 'Tindakan Perbaikan', 'Upload Bukti', 'Verifikasi Tim K3', 'Penutupan'] &&
+        data.picNama is string && data.picNama.size() >= 2 && data.picNama.size() <= 120 &&
+        isValidDateString(data.targetSelesai) &&
+        (!('rencanaPerbaikan' in data) || (data.rencanaPerbaikan is string && data.rencanaPerbaikan.size() <= 1000)) &&
+        (!('catatanVerifikasi' in data) || (data.catatanVerifikasi is string && data.catatanVerifikasi.size() <= 1000)) &&
+        (!('verifikator' in data) || (data.verifikator is string && data.verifikator.size() <= 120)) &&
+        (!('fotoSebelumDataUrl' in data) || (data.fotoSebelumDataUrl is string && data.fotoSebelumDataUrl.size() <= 220000)) &&
+        (!('fotoSesudahDataUrl' in data) || (data.fotoSesudahDataUrl is string && data.fotoSesudahDataUrl.size() <= 220000)) &&
+        data.riwayat is list && data.riwayat.size() >= 1 && data.riwayat.size() <= 30 &&
+        data.riwayat[0] is map &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSmk3Doc(data) {
+      return data.keys().hasAll([
+          'kodeDokumen', 'judul', 'kategori', 'revisi', 'tanggalTerbit',
+          'masaBerlaku', 'periodePenyimpanan', 'distribusiUnit', 'statusDokumen',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'kodeDokumen', 'judul', 'kategori', 'revisi', 'tanggalTerbit',
+          'masaBerlaku', 'periodePenyimpanan', 'distribusiUnit', 'statusDokumen',
+          'ringkasan', 'penanggungJawab', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.kodeDokumen is string && data.kodeDokumen.size() >= 2 && data.kodeDokumen.size() <= 64 &&
+        data.judul is string && data.judul.size() >= 3 && data.judul.size() <= 200 &&
+        data.kategori in ['Kebijakan K3', 'SOP K3', 'Instruksi Kerja', 'Formulir', 'Rekaman Mutu'] &&
+        data.revisi is string && data.revisi.size() >= 1 && data.revisi.size() <= 20 &&
+        isValidDateString(data.tanggalTerbit) &&
+        isValidDateString(data.masaBerlaku) &&
+        data.periodePenyimpanan is string && data.periodePenyimpanan.size() >= 1 && data.periodePenyimpanan.size() <= 60 &&
+        data.distribusiUnit is string && data.distribusiUnit.size() >= 1 && data.distribusiUnit.size() <= 300 &&
+        data.statusDokumen in ['Berlaku', 'Review', 'Kedaluwarsa', 'Arsip'] &&
+        (!('ringkasan' in data) || (data.ringkasan is string && data.ringkasan.size() <= 1000)) &&
+        (!('penanggungJawab' in data) || (data.penanggungJawab is string && data.penanggungJawab.size() <= 120)) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidEmergency(data) {
+      return data.keys().hasAll([
+          'tipe', 'kodeAset', 'nama', 'kodeBagian', 'kodeArea', 'namaArea',
+          'tanggal', 'kondisi', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tipe', 'kodeAset', 'nama', 'kelompok', 'subUnit', 'jenisApar', 'ukuran', 'volume', 'satuan',
+          'kodeBagian', 'kodeArea', 'namaArea', 'detailLokasi', 'tanggal', 'tanggalKadaluarsa',
+          'kondisi', 'kontakNomor', 'evaluasi', 'tindakLanjut', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.tipe in ['Fasilitas Darurat', 'Titik Kumpul & Evakuasi', 'Kontak Darurat', 'Simulasi Darurat'] &&
+        data.kodeAset is string && data.kodeAset.size() >= 2 && data.kodeAset.size() <= 64 &&
+        data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 160 &&
+        (!('kelompok' in data) || (data.kelompok is string && data.kelompok.size() <= 100)) &&
+        (!('subUnit' in data) || (data.subUnit is string && data.subUnit.size() <= 120)) &&
+        (!('jenisApar' in data) || (data.jenisApar is string && data.jenisApar.size() <= 60)) &&
+        (!('ukuran' in data) || (data.ukuran is string && data.ukuran.size() <= 40)) &&
+        (!('volume' in data) || (data.volume is int && data.volume >= 0 && data.volume <= 1000)) &&
+        (!('satuan' in data) || (data.satuan is string && data.satuan.size() <= 30)) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        (!('detailLokasi' in data) || (data.detailLokasi is string && data.detailLokasi.size() <= 200)) &&
+        isValidDateString(data.tanggal) &&
+        (!('tanggalKadaluarsa' in data) || (data.tanggalKadaluarsa is string && data.tanggalKadaluarsa.size() <= 20)) &&
+        data.kondisi in ['Siap Pakai', 'Perlu Perawatan', 'Rusak / Tidak Aktif', 'Selesai'] &&
+        (!('kontakNomor' in data) || (data.kontakNomor is string && data.kontakNomor.size() <= 60)) &&
+        (!('evaluasi' in data) || (data.evaluasi is string && data.evaluasi.size() <= 1000)) &&
+        (!('tindakLanjut' in data) || (data.tindakLanjut is string && data.tindakLanjut.size() <= 1000)) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidInternalAudit(data) {
+      return data.keys().hasAll([
+          'nomorAudit', 'standar', 'tanggal', 'kodeBagian', 'namaBagian',
+          'auditor', 'auditee', 'skorKepatuhan', 'jumlahSesuai', 'jumlahMinor', 'jumlahMajor',
+          'statusAudit', 'checklistAudit', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorAudit', 'standar', 'tanggal', 'kodeBagian', 'namaBagian',
+          'auditor', 'auditee', 'skorKepatuhan', 'jumlahSesuai', 'jumlahMinor', 'jumlahMajor', 'jumlahOfi',
+          'ringkasanTemuan', 'tindakanKorektif', 'evaluasiEfektivitas', 'catatanGapAnalysis',
+          'statusAudit', 'checklistAudit', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorAudit is string && data.nomorAudit.size() >= 3 && data.nomorAudit.size() <= 64 &&
+        data.standar in ['PP No. 50 Tahun 2012', 'ISO 45001:2018', 'Terpadu (PP 50/2012 & ISO 45001:2018)'] &&
+        isValidDateString(data.tanggal) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.auditor is string && data.auditor.size() >= 2 && data.auditor.size() <= 120 &&
+        data.auditee is string && data.auditee.size() >= 2 && data.auditee.size() <= 120 &&
+        data.skorKepatuhan is number && data.skorKepatuhan >= 0 && data.skorKepatuhan <= 100 &&
+        data.jumlahSesuai is int && data.jumlahSesuai >= 0 && data.jumlahSesuai <= 100 &&
+        data.jumlahMinor is int && data.jumlahMinor >= 0 && data.jumlahMinor <= 100 &&
+        data.jumlahMajor is int && data.jumlahMajor >= 0 && data.jumlahMajor <= 100 &&
+        (!('jumlahOfi' in data) || (data.jumlahOfi is int && data.jumlahOfi >= 0 && data.jumlahOfi <= 100)) &&
+        (!('ringkasanTemuan' in data) || (data.ringkasanTemuan is string && data.ringkasanTemuan.size() <= 1000)) &&
+        (!('tindakanKorektif' in data) || (data.tindakanKorektif is string && data.tindakanKorektif.size() <= 1000)) &&
+        (!('evaluasiEfektivitas' in data) || (data.evaluasiEfektivitas is string && data.evaluasiEfektivitas.size() <= 600)) &&
+        (!('catatanGapAnalysis' in data) || (data.catatanGapAnalysis is string && data.catatanGapAnalysis.size() <= 1500)) &&
+        data.statusAudit in ['Draft', 'Verifikasi', 'Selesai'] &&
+        data.checklistAudit is list && data.checklistAudit.size() >= 1 && data.checklistAudit.size() <= 80 &&
+        data.checklistAudit[0] is map &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidMasterRecord(data) {
+      return data.keys().hasAll(['category', 'code', 'label', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['category', 'code', 'label', 'subLabel', 'extraA', 'extraB', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.category in ['bagian', 'area', 'pekerja', 'form', 'checklist', 'referensi', 'periode'] &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 80 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 200 &&
+        (!('subLabel' in data) || (data.subLabel is string && data.subLabel.size() <= 300)) &&
+        (!('extraA' in data) || (data.extraA is string && data.extraA.size() <= 160)) &&
+        (!('extraB' in data) || (data.extraB is string && data.extraB.size() <= 160)) &&
+        (!('orderIndex' in data) || (data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000)) &&
+        data.active is bool &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 60 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.module is string && data.module.size() >= 2 && data.module.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidInvestmentPlan(data) {
+      return data.keys().hasAll([
+          'nomorUsulan', 'tahunRencana', 'tanggalPengajuan', 'kodeBagian', 'namaBagian',
+          'kodeArea', 'namaArea', 'namaProgram', 'kategoriInvestasi', 'namaPengusul',
+          'penanggungJawab', 'sumberKebutuhan', 'hiradcIds', 'nomorIbprRefs', 'ibprSnapshots',
+          'tingkatRisikoTerkait', 'rincianRencana', 'totalJumlahUnit', 'totalEstimasiAnggaran',
+          'anggaranDisetujui', 'latarBelakang', 'prioritasPengajuan', 'statusPengajuan',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorUsulan', 'tahunRencana', 'tanggalPengajuan', 'kodeBagian', 'namaBagian',
+          'kodeArea', 'namaArea', 'namaProgram', 'kategoriInvestasi', 'namaPengusul',
+          'penanggungJawab', 'sumberKebutuhan', 'hiradcIds', 'nomorIbprRefs', 'ibprSnapshots',
+          'tingkatRisikoTerkait', 'referensiSumberLain', 'rincianRencana', 'totalJumlahUnit',
+          'totalEstimasiAnggaran', 'anggaranDisetujui', 'latarBelakang', 'risikoDikendalikan',
+          'manfaatDiharapkan', 'dampakTidakDilaksanakan', 'targetPenyelesaian',
+          'prioritasPengajuan', 'statusPengajuan', 'catatanEvaluasi', 'dievaluasiOleh',
+          'disetujuiOleh', 'tanggalPersetujuan', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorUsulan is string && data.nomorUsulan.size() >= 3 && data.nomorUsulan.size() <= 64 &&
+        data.tahunRencana is int && data.tahunRencana >= 2020 && data.tahunRencana <= 2100 &&
+        isValidDateString(data.tanggalPengajuan) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.namaProgram is string && data.namaProgram.size() >= 3 && data.namaProgram.size() <= 240 &&
+        data.kategoriInvestasi is string && data.kategoriInvestasi.size() >= 2 && data.kategoriInvestasi.size() <= 120 &&
+        data.namaPengusul is string && data.namaPengusul.size() >= 2 && data.namaPengusul.size() <= 120 &&
+        data.penanggungJawab is string && data.penanggungJawab.size() >= 2 && data.penanggungJawab.size() <= 120 &&
+        data.sumberKebutuhan in [
+          'IBPR/HIRADC', 'Hasil inspeksi K3', 'Hasil audit K3', 'Kecelakaan kerja',
+          'Near miss', 'Evaluasi fasilitas K3', 'Kewajiban peraturan', 'Program kerja K3', 'Kebutuhan lainnya'
+        ] &&
+        data.hiradcIds is list && data.hiradcIds.size() <= 25 &&
+        (data.hiradcIds.size() == 0 || data.hiradcIds[0] is string) &&
+        data.nomorIbprRefs is list && data.nomorIbprRefs.size() <= 25 &&
+        (data.nomorIbprRefs.size() == 0 || data.nomorIbprRefs[0] is string) &&
+        data.ibprSnapshots is list && data.ibprSnapshots.size() <= 25 &&
+        (data.ibprSnapshots.size() == 0 || data.ibprSnapshots[0] is map) &&
+        data.tingkatRisikoTerkait is string && data.tingkatRisikoTerkait.size() <= 40 &&
+        (!('referensiSumberLain' in data) || (data.referensiSumberLain is string && data.referensiSumberLain.size() <= 240)) &&
+        data.rincianRencana is list && data.rincianRencana.size() >= 1 && data.rincianRencana.size() <= 50 &&
+        data.rincianRencana[0] is map &&
+        data.totalJumlahUnit is number && data.totalJumlahUnit >= 0 &&
+        data.totalEstimasiAnggaran is number && data.totalEstimasiAnggaran >= 0 &&
+        data.anggaranDisetujui is number && data.anggaranDisetujui >= 0 &&
+        data.latarBelakang is string && data.latarBelakang.size() >= 3 && data.latarBelakang.size() <= 2000 &&
+        (!('risikoDikendalikan' in data) || (data.risikoDikendalikan is string && data.risikoDikendalikan.size() <= 1000)) &&
+        (!('manfaatDiharapkan' in data) || (data.manfaatDiharapkan is string && data.manfaatDiharapkan.size() <= 1000)) &&
+        (!('dampakTidakDilaksanakan' in data) || (data.dampakTidakDilaksanakan is string && data.dampakTidakDilaksanakan.size() <= 1000)) &&
+        (!('targetPenyelesaian' in data) || (data.targetPenyelesaian is string && data.targetPenyelesaian.size() <= 30)) &&
+        data.prioritasPengajuan in ['Kritis / Segera', 'Tinggi', 'Sedang', 'Rendah'] &&
+        data.statusPengajuan in ['Draft', 'Diajukan', 'Dalam evaluasi', 'Direkomendasikan', 'Disetujui', 'Ditolak', 'Ditunda', 'Direalisasikan'] &&
+        (!('catatanEvaluasi' in data) || (data.catatanEvaluasi is string && data.catatanEvaluasi.size() <= 1000)) &&
+        (!('dievaluasiOleh' in data) || (data.dievaluasiOleh is string && data.dievaluasiOleh.size() <= 120)) &&
+        (!('disetujuiOleh' in data) || (data.disetujuiOleh is string && data.disetujuiOleh.size() <= 120)) &&
+        (!('tanggalPersetujuan' in data) || (data.tanggalPersetujuan is string && data.tanggalPersetujuan.size() <= 20)) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidInvestmentRealization(data) {
+      return data.keys().hasAll([
+          'nomorTransaksi', 'tahunAnggaran', 'tanggalTransaksi', 'kodeBagian', 'namaBagian',
+          'kodeArea', 'namaArea', 'namaProgram', 'kategoriInvestasi', 'penanggungJawab',
+          'rincianBarang', 'subtotalTransaksi', 'totalPajak', 'biayaTambahan', 'totalTransaksi',
+          'sumberAnggaran', 'nilaiKomitmenPengadaan', 'nilaiBarangDiterima', 'nilaiPembayaran',
+          'statusPembayaran', 'statusPenerimaan', 'dokumenDigital', 'statusTransaksi',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nomorTransaksi', 'tahunAnggaran', 'tanggalTransaksi', 'kodeBagian', 'namaBagian',
+          'kodeArea', 'namaArea', 'namaProgram', 'kategoriInvestasi', 'penanggungJawab',
+          'rencanaId', 'nomorUsulanRef', 'hiradcIds', 'nomorIbprRefs',
+          'anggaranDisetujuiRef', 'jumlahDirencanakanRef',
+          'rincianBarang', 'subtotalTransaksi', 'totalPajak', 'biayaTambahan', 'totalTransaksi',
+          'sumberAnggaran', 'nomorPoSpk', 'namaPenyedia', 'nomorInvoice',
+          'nilaiKomitmenPengadaan', 'nilaiBarangDiterima', 'nilaiPembayaran',
+          'tanggalPembayaran', 'statusPembayaran', 'statusPenerimaan', 'dokumenDigital',
+          'statusTransaksi', 'keteranganRealisasi', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nomorTransaksi is string && data.nomorTransaksi.size() >= 3 && data.nomorTransaksi.size() <= 64 &&
+        data.tahunAnggaran is int && data.tahunAnggaran >= 2020 && data.tahunAnggaran <= 2100 &&
+        isValidDateString(data.tanggalTransaksi) &&
+        data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
+        data.namaBagian is string && data.namaBagian.size() >= 2 && data.namaBagian.size() <= 120 &&
+        data.kodeArea is string && data.kodeArea.size() >= 2 && data.kodeArea.size() <= 40 &&
+        data.namaArea is string && data.namaArea.size() >= 2 && data.namaArea.size() <= 160 &&
+        data.namaProgram is string && data.namaProgram.size() >= 3 && data.namaProgram.size() <= 240 &&
+        data.kategoriInvestasi is string && data.kategoriInvestasi.size() >= 2 && data.kategoriInvestasi.size() <= 120 &&
+        data.penanggungJawab is string && data.penanggungJawab.size() >= 2 && data.penanggungJawab.size() <= 120 &&
+        (!('rencanaId' in data) || (data.rencanaId is string && data.rencanaId.size() <= 128)) &&
+        (!('nomorUsulanRef' in data) || (data.nomorUsulanRef is string && data.nomorUsulanRef.size() <= 64)) &&
+        (!('hiradcIds' in data) || (data.hiradcIds is list && data.hiradcIds.size() <= 25 && (data.hiradcIds.size() == 0 || data.hiradcIds[0] is string))) &&
+        (!('nomorIbprRefs' in data) || (data.nomorIbprRefs is list && data.nomorIbprRefs.size() <= 25 && (data.nomorIbprRefs.size() == 0 || data.nomorIbprRefs[0] is string))) &&
+        (!('anggaranDisetujuiRef' in data) || (data.anggaranDisetujuiRef is number && data.anggaranDisetujuiRef >= 0)) &&
+        (!('jumlahDirencanakanRef' in data) || (data.jumlahDirencanakanRef is number && data.jumlahDirencanakanRef >= 0)) &&
+        data.rincianBarang is list && data.rincianBarang.size() >= 1 && data.rincianBarang.size() <= 50 &&
+        data.rincianBarang[0] is map &&
+        data.subtotalTransaksi is number && data.subtotalTransaksi >= 0 &&
+        data.totalPajak is number && data.totalPajak >= 0 &&
+        data.biayaTambahan is number && data.biayaTambahan >= 0 &&
+        data.totalTransaksi is number && data.totalTransaksi >= 0 &&
+        data.sumberAnggaran is string && data.sumberAnggaran.size() >= 2 && data.sumberAnggaran.size() <= 120 &&
+        (!('nomorPoSpk' in data) || (data.nomorPoSpk is string && data.nomorPoSpk.size() <= 100)) &&
+        (!('namaPenyedia' in data) || (data.namaPenyedia is string && data.namaPenyedia.size() <= 160)) &&
+        (!('nomorInvoice' in data) || (data.nomorInvoice is string && data.nomorInvoice.size() <= 100)) &&
+        data.nilaiKomitmenPengadaan is number && data.nilaiKomitmenPengadaan >= 0 &&
+        data.nilaiBarangDiterima is number && data.nilaiBarangDiterima >= 0 &&
+        data.nilaiPembayaran is number && data.nilaiPembayaran >= 0 &&
+        (!('tanggalPembayaran' in data) || (data.tanggalPembayaran is string && data.tanggalPembayaran.size() <= 20)) &&
+        data.statusPembayaran in ['Belum Dibayar', 'Pembayaran Bertahap (DP)', 'Lunas'] &&
+        data.statusPenerimaan in ['Belum Diterima', 'Diterima Sebagian', 'Diterima Lengkap (BAST)'] &&
+        data.dokumenDigital is list && data.dokumenDigital.size() <= 6 &&
+        (data.dokumenDigital.size() == 0 || data.dokumenDigital[0] is map) &&
+        data.statusTransaksi in ['Draft', 'Tercatat', 'Terverifikasi'] &&
+        (!('keteranganRealisasi' in data) || (data.keteranganRealisasi is string && data.keteranganRealisasi.size() <= 1000)) &&
+        isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() ||
+        (isOwner(userId) &&
+         incoming().uid == existing().uid &&
+         incoming().createdAt == existing().createdAt &&
+         incoming().updatedAt == request.time &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'linkedWorkerId', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /user_roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidUserRoleAssignment(incoming()) &&
+        incoming().assignedBy == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isAdmin() && isValidUserRoleAssignment(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /team_members/{memberId} {
+      allow get: if isValidId(memberId) && (isOwner(memberId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(memberId) && isAdmin();
+    }
+
+    match /inspections/{inspectionId} {
+      allow get: if isValidId(inspectionId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(inspectionId) && isSignedIn() && isValidInspection(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(inspectionId) && isSignedIn() && isValidInspection(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
+         existing().statusTL != 'Closed' &&
+         incoming().statusTL != 'Closed' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'tindakLanjut', 'catatan', 'rekomendasi', 'tingkatRisiko', 'fotoDataUrl', 'dokumentasiTambahan', 'hasilChecklist', 'updatedAt']))
+      );
+      allow delete: if isValidId(inspectionId) && isAdmin();
+    }
+
+    match /apar_inspections/{aparId} {
+      allow get: if isValidId(aparId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(aparId) && isSignedIn() && isValidAparInspection(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(aparId) && isSignedIn() && isValidAparInspection(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (isK3Verifier() || isTeamMember() || isUnitHeadFor(existing().kodeBagian));
+      allow delete: if isValidId(aparId) && isAdmin();
+    }
+
+    match /work_hours/{periodId} {
+      allow get: if isValidId(periodId) && (isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(periodId) && isK3Verifier() && isValidWorkHourPeriod(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(periodId) && isK3Verifier() && isValidWorkHourPeriod(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(periodId) && isAdmin();
+    }
+
+    match /incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(incidentId) && isSignedIn() && isValidIncident(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(incidentId) && isSignedIn() && isValidIncident(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
+         existing().statusTL != 'Closed' &&
+         incoming().statusTL != 'Closed' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'tindakanPerbaikan', 'penanggungJawab', 'targetSelesai', 'tingkatRisiko', 'updatedAt']))
+      );
+      allow delete: if isValidId(incidentId) && isAdmin();
+    }
+
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(activityId) && isSignedIn() && isValidActivity(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(activityId) && isSignedIn() && isValidActivity(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
+         existing().statusTL != 'Closed' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'uraian', 'jumlahPeserta', 'daftarHadir', 'evaluasi', 'skorEvaluasi', 'updatedAt']))
+      );
+      allow delete: if isValidId(activityId) && isAdmin();
+    }
+
+    match /ppe_infrastructures/{recordId} {
+      allow get: if isValidId(recordId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(recordId) && isSignedIn() && isValidPpeRecord(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) && isSignedIn() && isValidPpeRecord(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
+         existing().statusTL != 'Closed' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'jumlahBaik', 'jumlahRusak', 'jumlahKurang', 'kebutuhanTindakan', 'updatedAt']))
+      );
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /hiradc_assessments/{hiradcId} {
+      allow get: if isValidId(hiradcId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(hiradcId) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian)) && isValidHiradc(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(hiradcId) && isSignedIn() && isValidHiradc(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian)) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['rencanaPengendalian', 'residualLikelihood', 'residualSeverity', 'residualSkor', 'residualTingkat', 'picPengendalian', 'targetEvaluasi', 'catatanEvaluasi', 'status', 'updatedAt']))
+      );
+      allow delete: if isValidId(hiradcId) && isAdmin();
+    }
+
+    match /corrective_actions/{capaId} {
+      allow get: if isValidId(capaId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(capaId) && isSignedIn() && isValidCapa(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(capaId) && isSignedIn() && isValidCapa(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
+         existing().tahap != 'Penutupan' &&
+         incoming().tahap in ['Penilaian', 'Penugasan PIC', 'Tindakan Perbaikan', 'Upload Bukti', 'Verifikasi Tim K3'] &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['tahap', 'picNama', 'targetSelesai', 'rencanaPerbaikan', 'fotoSebelumDataUrl', 'fotoSesudahDataUrl', 'riwayat', 'updatedAt']))
+      );
+      allow delete: if isValidId(capaId) && isAdmin();
+    }
+
+    match /smk3_documents/{docId} {
+      allow get: if isValidId(docId) && (isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(docId) && isK3Verifier() && isValidSmk3Doc(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isK3Verifier() && isValidSmk3Doc(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /emergency_assets/{assetId} {
+      allow get: if isValidId(assetId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(assetId) && isSignedIn() && isValidEmergency(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(assetId) && isSignedIn() && isValidEmergency(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian)) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['kondisi', 'tanggal', 'tanggalKadaluarsa', 'evaluasi', 'tindakLanjut', 'updatedAt']))
+      );
+      allow delete: if isValidId(assetId) && isAdmin();
+    }
+
+    match /internal_audits/{auditId} {
+      allow get: if isValidId(auditId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(auditId) && isK3Verifier() && isValidInternalAudit(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(auditId) && isK3Verifier() && isValidInternalAudit(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (existing().statusAudit != 'Selesai' || isAdmin());
+      allow delete: if isValidId(auditId) && isAdmin();
+    }
+
+    match /master_records/{recordId} {
+      allow get: if isValidId(recordId) && (isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(recordId) && isAdmin() && isValidMasterRecord(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) && isAdmin() && isValidMasterRecord(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['category', 'code', 'label', 'subLabel', 'extraA', 'extraB', 'orderIndex', 'active', 'updatedAt']);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || isExecutive() || (isSignedIn() && existing().actorUid == request.auth.uid));
+      allow list: if isAdmin() || isExecutive() || (isSignedIn() && resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /k3_investment_plans/{planId} {
+      allow get: if isValidId(planId) && (isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(planId) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian) || isFinanceUnitHead()) &&
+        isValidInvestmentPlan(incoming()) &&
+        incoming().statusPengajuan in ['Draft', 'Diajukan'] &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(planId) && isSignedIn() && isValidInvestmentPlan(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isInvestmentApprover() ||
+        (isInvestmentEvaluator() &&
+         incoming().statusPengajuan in ['Draft', 'Diajukan', 'Dalam evaluasi', 'Direkomendasikan', 'Direalisasikan']) ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
+         existing().statusPengajuan in ['Draft', 'Diajukan', 'Ditunda'] &&
+         incoming().statusPengajuan in ['Draft', 'Diajukan'] &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'tahunRencana', 'tanggalPengajuan', 'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+           'namaProgram', 'kategoriInvestasi', 'namaPengusul', 'penanggungJawab', 'sumberKebutuhan',
+           'hiradcIds', 'nomorIbprRefs', 'ibprSnapshots', 'tingkatRisikoTerkait', 'referensiSumberLain',
+           'rincianRencana', 'totalJumlahUnit', 'totalEstimasiAnggaran', 'latarBelakang',
+           'risikoDikendalikan', 'manfaatDiharapkan', 'dampakTidakDilaksanakan', 'targetPenyelesaian',
+           'prioritasPengajuan', 'statusPengajuan', 'updatedAt'
+         ])) ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || isFinanceUnitHead()) &&
+         existing().statusPengajuan == 'Disetujui' &&
+         incoming().statusPengajuan == 'Direalisasikan' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusPengajuan', 'updatedAt']))
+      );
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /k3_investment_realizations/{realizationId} {
+      allow get: if isValidId(realizationId) && (isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isValidId(realizationId) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian) || isFinanceUnitHead()) &&
+        isValidInvestmentRealization(incoming()) &&
+        incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(realizationId) && isSignedIn() && isValidInvestmentRealization(incoming()) &&
+        incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isK3Verifier() ||
+        ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || isFinanceUnitHead() || existing().createdBy == request.auth.uid) &&
+         existing().statusTransaksi != 'Terverifikasi' &&
+         incoming().statusTransaksi in ['Draft', 'Tercatat'] &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'tahunAnggaran', 'tanggalTransaksi', 'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
+           'namaProgram', 'kategoriInvestasi', 'penanggungJawab', 'rencanaId', 'nomorUsulanRef',
+           'hiradcIds', 'nomorIbprRefs', 'anggaranDisetujuiRef', 'jumlahDirencanakanRef',
+           'rincianBarang', 'subtotalTransaksi', 'totalPajak', 'biayaTambahan', 'totalTransaksi',
+           'sumberAnggaran', 'nomorPoSpk', 'namaPenyedia', 'nomorInvoice',
+           'nilaiKomitmenPengadaan', 'nilaiBarangDiterima', 'nilaiPembayaran', 'tanggalPembayaran',
+           'statusPembayaran', 'statusPenerimaan', 'dokumenDigital', 'statusTransaksi',
+           'keteranganRealisasi', 'updatedAt'
+         ]))
+      );
+      allow delete: if isValidId(realizationId) && isAdmin();
+    }
+  }
+}
