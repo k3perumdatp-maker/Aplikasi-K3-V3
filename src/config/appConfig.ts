@@ -22,7 +22,7 @@ export interface AppConfig {
 }
 
 const BASE_APP_CONFIG: AppConfig = {
-  appName: import.meta.env.VITE_APP_NAME || 'Guardika K3',
+  appName: import.meta.env.VITE_APP_NAME || 'Guardika K3 V1.1',
   defaultCompanyName: import.meta.env.VITE_COMPANY_NAME || 'Perusahaan',
   subtitle: 'Sistem Manajemen Keselamatan dan Kesehatan Kerja',
   adminEmailDefault: import.meta.env.VITE_ADMIN_BOOTSTRAP_EMAIL || '',
@@ -38,7 +38,7 @@ const BASE_APP_CONFIG: AppConfig = {
   companyEmail: '',
   companyPhone: '',
   companyWebsite: '',
-  footerText: 'Guardika K3',
+  footerText: 'Guardika K3 V1.1',
   usageYear: String(new Date().getFullYear()),
   qrAppCode: 'GuardikaK3',
   roleLabels: {
@@ -59,7 +59,11 @@ function readSavedConfig(): Partial<AppConfig> {
   if (typeof window === 'undefined') return {};
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) as Partial<AppConfig> : {};
+    if (!saved) return {};
+    const config = JSON.parse(saved) as Partial<AppConfig>;
+    if (config.appName === 'Guardika K3') config.appName = 'Guardika K3 V1.1';
+    if (config.footerText === 'Guardika K3') config.footerText = 'Guardika K3 V1.1';
+    return config;
   } catch {
     return {};
   }

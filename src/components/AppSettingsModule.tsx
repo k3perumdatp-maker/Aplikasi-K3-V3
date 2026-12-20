@@ -67,7 +67,7 @@ export function AppSettingsModule({ isAdmin, tenantCompanyName }: AppSettingsMod
     event.preventDefault();
     if (!isAdmin) return;
     updateAppConfig({
-      appName: appName.trim() || 'Guardika K3',
+      appName: appName.trim() || 'Guardika K3 V1.1',
       defaultCompanyName: companyName.trim() || 'PT Contoh Nusantara',
       subtitle: subtitle.trim(),
       defaultLogoUrl: logoUrl.trim(),
