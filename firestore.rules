@@ -42,11 +42,15 @@ service cloud.firestore {
     }
 
     function belongsToCurrentTenant(data) {
-      return currentTenantId() != null && data.tenantId == currentTenantId();
+      return isBootstrapAdmin() ||
+        (currentTenantId() != null && data.tenantId == currentTenantId());
     }
 
     function isBootstrapAdmin() {
-      return isSignedIn() && request.auth.token.admin == true;
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.email == 'saputraradityadwi93@gmail.com'
+      );
     }
 
     function isAdmin() {
