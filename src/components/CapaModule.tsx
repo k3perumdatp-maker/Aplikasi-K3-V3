@@ -1,9 +1,11 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
   Clock,
+  Edit3,
   FileSpreadsheet,
   FileText,
   History,
@@ -78,7 +80,7 @@ export function CapaModule({
   const [kodeArea, setKodeArea] = useState(masterData.area[0]?.kodeArea || 'AR-02');
   const [deskripsiTemuan, setDeskripsiTemuan] = useState('');
   const [tingkatRisiko, setTingkatRisiko] = useState(masterData.referensi.tingkatRisiko[1] || 'Medium (Sedang)');
-  const [picNama, setPicNama] = useState(masterData.pekerja[0]?.namaPekerja || 'Raditya Dwi Saputra, S.P');
+  const [picNama, setPicNama] = useState(masterData.pekerja[0]?.namaPekerja || 'Ahmad Rizki, S.K3');
   const [targetSelesai, setTargetSelesai] = useState(() =>
     new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   );
@@ -147,7 +149,7 @@ export function CapaModule({
       const area = masterData.area.find((a) => a.kodeArea === kodeArea);
       const seq = String(records.length + 1).padStart(3, '0');
       await onCreate({
-        nomorCapa: `CAPA-PTP-${tanggalIdentifikasi.slice(0, 7).replace('-', '')}-${seq}`,
+        nomorCapa: `CAPA-DEM-${tanggalIdentifikasi.slice(0, 7).replace('-', '')}-${seq}`,
         sumberModul,
         referensiNomor: referensiNomor.trim() || undefined,
         tanggalIdentifikasi,
@@ -251,7 +253,7 @@ export function CapaModule({
       exportSingleModulePdf(
         'Monitoring_Tindak_Lanjut_CAPA.pdf',
         'Laporan Monitoring Corrective Action (CAPA) K3',
-        'Perumda Air Minum Tirta Patriot',
+        APP_CONFIG.appName,
         headers,
         rows
       );
@@ -359,7 +361,7 @@ export function CapaModule({
               >
                 <option value="Inspeksi">Inspeksi</option>
                 <option value="Pelaporan">Pelaporan</option>
-                <option value="HIRADC">HIRADC</option>
+                <option value="IBPR">IBPR</option>
                 <option value="Audit">Audit</option>
                 <option value="Darurat">Darurat</option>
               </select>
@@ -636,9 +638,10 @@ export function CapaModule({
                         }}
                         className="text-[#0B3A53] font-semibold hover:underline cursor-pointer"
                       >
-                        {canEdit ? 'Proses / Verifikasi' : 'Riwayat'}
+                        <Edit3 className="w-3.5 h-3.5 inline mr-1" />
+                        {canEdit ? 'Edit / Verifikasi' : 'Detail'}
                       </button>
-                      {isAdmin && r.source === 'cloud' && (
+                      {isAdmin && (
                         <button
                           type="button"
                           onClick={() => onDelete(r.id)}

@@ -4,6 +4,8 @@ import type {
   InternalAuditRecord,
   MasterDataBundle,
 } from '../types/k3';
+import { SMK3_AUDIT_166_TEMPLATE } from './smk3Audit166';
+import { APP_CONFIG } from '../config/appConfig';
 
 export const DEFAULT_MASTER_DATA: MasterDataBundle = {
   bagian: [
@@ -25,27 +27,27 @@ export const DEFAULT_MASTER_DATA: MasterDataBundle = {
     { kodeBagian: 'BG-16', namaBagian: 'PPK' },
   ],
   area: [
-    { kodeArea: 'AR-01', namaArea: 'Kantor Pusat PERUMDA Tirta Patriot', zona: 'Gedung Utama' },
-    { kodeArea: 'AR-02', namaArea: 'IPA Bekasi Utara (Teluk Buyung)', zona: 'IPA/WTP' },
-    { kodeArea: 'AR-03', namaArea: 'IPA Rawa Tembaga', zona: 'IPA/WTP' },
-    { kodeArea: 'AR-04', namaArea: 'IPA Pondok Ungu', zona: 'IPA/WTP' },
-    { kodeArea: 'AR-05', namaArea: 'IPA Bekasi Kota', zona: 'IPA/WTP' },
-    { kodeArea: 'AR-06', namaArea: 'IPA Rawa Lumbu', zona: 'IPA/WTP & Distribusi' },
-    { kodeArea: 'AR-07', namaArea: 'IPA Kemang Pratama', zona: 'IPA/WTP & Sarpras' },
-    { kodeArea: 'AR-08', namaArea: 'Sumur Dalam Vida Bumi Pala', zona: 'Logistik & Produksi' },
-    { kodeArea: 'AR-09', namaArea: 'Sumur Dalam Vida Bumi Wedari', zona: 'Mekanikal & Teknik' },
-    { kodeArea: 'AR-10', namaArea: 'Off Take Jatibening', zona: 'Pengolahan Air' },
-    { kodeArea: 'AR-11', namaArea: 'Kantor Cabang Pelayanan Zona 1 (Wisma Asri)', zona: 'Pelayanan & Lapangan' },
-    { kodeArea: 'AR-12', namaArea: 'Kantor Cabang Pelayanan Zona 2 (KP2)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-13', namaArea: 'Kantor Cabang Pelayanan Zona 3 (KP 2)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-14', namaArea: 'Kantor Cabang Pelayanan Zona 4 (Rawalumbu)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-15', namaArea: 'Kantor Cabang Pelayanan Zona 5 (Bekasi Kota)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-16', namaArea: 'Kantor Cabang Pelayanan Zona 6 (Pondok Ungu)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-17', namaArea: 'Kantor Cabang Pelayanan Zona 5 (Setia Mekar)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-18', namaArea: 'Kantor Cabang Pelayanan Zona 2 (Puri Gading)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-19', namaArea: 'Kantor Cabang Pelayanan Zona 4 (Vida Bumi Pala)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-20', namaArea: 'Kantor Cabang Pelayanan Zona 2 (Jati Sari)', zona: 'Pelayanan' },
-    { kodeArea: 'AR-21', namaArea: 'Intake Kalimalang/Islamic Center', zona: 'Pengolahan Air' },
+    { kodeArea: 'AR-01', namaArea: `Kantor Pusat ${APP_CONFIG.defaultCompanyName}`, zona: 'Gedung Utama' },
+    { kodeArea: 'AR-02', namaArea: 'IPA Wilayah Utara (Fasilitas Utama)', zona: 'IPA/WTP' },
+    { kodeArea: 'AR-03', namaArea: 'IPA Fasilitas Proses', zona: 'IPA/WTP' },
+    { kodeArea: 'AR-04', namaArea: 'IPA Zona Timur', zona: 'IPA/WTP' },
+    { kodeArea: 'AR-05', namaArea: 'IPA Kantor Operasional', zona: 'IPA/WTP' },
+    { kodeArea: 'AR-06', namaArea: 'IPA Area Produksi', zona: 'IPA/WTP & Distribusi' },
+    { kodeArea: 'AR-07', namaArea: 'IPA Site Pengolahan', zona: 'IPA/WTP & Sarpras' },
+    { kodeArea: 'AR-08', namaArea: 'Sumur Dalam Sumur Produksi A', zona: 'Logistik & Produksi' },
+    { kodeArea: 'AR-09', namaArea: 'Sumur Dalam Sumur Produksi B', zona: 'Mekanikal & Teknik' },
+    { kodeArea: 'AR-10', namaArea: 'Off Take Jalur Distribusi A', zona: 'Pengolahan Air' },
+    { kodeArea: 'AR-11', namaArea: 'Kantor Cabang Pelayanan Zona 1 (Kantor Cabang A)', zona: 'Pelayanan & Lapangan' },
+    { kodeArea: 'AR-12', namaArea: 'Kantor Cabang Pelayanan Zona 2 (Kantor Cabang B)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-13', namaArea: 'Kantor Cabang Pelayanan Zona 3 (Kantor Cabang B)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-14', namaArea: 'Kantor Cabang Pelayanan Zona 4 (Kantor Cabang C)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-15', namaArea: 'Kantor Cabang Pelayanan Zona 5 (Kantor Operasional)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-16', namaArea: 'Kantor Cabang Pelayanan Zona 6 (Zona Timur)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-17', namaArea: 'Kantor Cabang Pelayanan Zona 5 (Kantor Cabang D)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-18', namaArea: 'Kantor Cabang Pelayanan Zona 2 (Kantor Cabang E)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-19', namaArea: 'Kantor Cabang Pelayanan Zona 4 (Sumur Produksi A)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-20', namaArea: 'Kantor Cabang Pelayanan Zona 2 (Kantor Cabang F)', zona: 'Pelayanan' },
+    { kodeArea: 'AR-21', namaArea: 'Intake Intake Utama', zona: 'Pengolahan Air' },
     { kodeArea: 'AR-22', namaArea: 'Gudang Material & Bahan Kimia', zona: 'Gudang' },
     { kodeArea: 'AR-23', namaArea: 'Bengkel Meter & Workshop Pemeliharaan', zona: 'Bengkel Meter' },
     { kodeArea: 'AR-24', namaArea: 'Laboratorium Kualitas Air', zona: 'Laboratorium' },
@@ -53,27 +55,23 @@ export const DEFAULT_MASTER_DATA: MasterDataBundle = {
     { kodeArea: 'AR-26', namaArea: 'Pool Kendaraan Operasional & Tangki Air', zona: 'Distribusi' },
   ],
   pekerja: [
-    { idPekerja: 'PK-001', namaPekerja: 'Raditya Dwi Saputra, S.P', jabatan: 'Ketua Tim K3 / Ahli K3 Umum', statusInspektor: 'Ya' },
-    { idPekerja: 'PK-002', namaPekerja: 'Erix Trihartanto, SH.', jabatan: 'Sekretaris Tim K3', statusInspektor: 'Ya' },
-    { idPekerja: 'PK-003', namaPekerja: 'Chinara Abinawa, S.T.', jabatan: 'Koordinator Operator K3', statusInspektor: 'Ya' },
-    { idPekerja: 'PK-004', namaPekerja: 'Ailsa Salwa Ri Cahya, S.T.', jabatan: 'Admin K3', statusInspektor: 'Tidak' },
-    { idPekerja: 'PK-005', namaPekerja: 'Nurul Aini S.T.Kes', jabatan: 'Koordinator Safety Representatif', statusInspektor: 'Ya' },
+    { idPekerja: 'PK-001', namaPekerja: 'Ahmad Rizki, S.K3', jabatan: 'Ketua Tim K3 / Ahli K3 Umum', statusInspektor: 'Ya' },
+    { idPekerja: 'PK-002', namaPekerja: 'Budi Santoso, S.H.', jabatan: 'Sekretaris Tim K3', statusInspektor: 'Ya' },
+    { idPekerja: 'PK-003', namaPekerja: 'Siti Rahmawati, S.T.', jabatan: 'Koordinator Operator K3', statusInspektor: 'Ya' },
+    { idPekerja: 'PK-004', namaPekerja: 'Dinda Putri, S.T.', jabatan: 'Admin K3', statusInspektor: 'Tidak' },
+    { idPekerja: 'PK-005', namaPekerja: 'Maya Lestari, S.T.Kes', jabatan: 'Koordinator Safety Representatif', statusInspektor: 'Ya' },
   ],
   formInspeksi: [
-    { kodeForm: 'FORM-PTP-K3-007.1', jenisInspeksi: 'Inspeksi APAR', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-007.3', jenisInspeksi: 'Inspeksi Kebersihan 5R', frekuensi: 'Mingguan/Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-007.5', jenisInspeksi: 'Inspeksi Kondisi Alat Kerja', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-007.9', jenisInspeksi: 'Inspeksi Ergonomi', frekuensi: 'Triwulan/Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-007.11', jenisInspeksi: 'Inspeksi Psikologi Lingkungan Kerja', frekuensi: 'Semester/Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-010.1', jenisInspeksi: 'Inspeksi APD', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-012.1', jenisInspeksi: 'Inspeksi Kendaraan Operasional / Tangki Air', frekuensi: 'Harian/Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-015.1', jenisInspeksi: 'Inspeksi Area IPA/WTP', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-016.1', jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-017.1', jenisInspeksi: 'Inspeksi Laboratorium', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-018.1', jenisInspeksi: 'Inspeksi Distribusi', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-028.1', jenisInspeksi: 'Inspeksi Kotak P3K', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-030.1', jenisInspeksi: 'Inspeksi Kelistrikan', frekuensi: 'Bulanan' },
-    { kodeForm: 'FORM-PTP-K3-031.1', jenisInspeksi: 'Inspeksi Gedung', frekuensi: 'Bulanan/Triwulan' },
+    { kodeForm: 'FORM-DEM-K3-007.1', jenisInspeksi: 'Inspeksi APAR', frekuensi: 'Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-007.3', jenisInspeksi: 'Inspeksi Kebersihan 5R', frekuensi: 'Mingguan/Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-007.5', jenisInspeksi: 'Inspeksi Kondisi Alat Kerja', frekuensi: 'Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-007.9', jenisInspeksi: 'Inspeksi Ergonomi', frekuensi: 'Triwulan/Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-007.11', jenisInspeksi: 'Inspeksi Psikologi Lingkungan Kerja', frekuensi: 'Semester/Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-010.1', jenisInspeksi: 'Inspeksi APD', frekuensi: 'Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-012.1', jenisInspeksi: 'Inspeksi Kendaraan Operasional / Tangki Air', frekuensi: 'Harian/Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-028.1', jenisInspeksi: 'Inspeksi Kotak P3K', frekuensi: 'Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-030.1', jenisInspeksi: 'Inspeksi Kelistrikan', frekuensi: 'Bulanan' },
+    { kodeForm: 'FORM-DEM-K3-031.1', jenisInspeksi: 'Inspeksi Gedung', frekuensi: 'Bulanan/Triwulan' },
   ],
   checklistItems: [
     // Inspeksi APAR
@@ -129,32 +127,6 @@ export const DEFAULT_MASTER_DATA: MasterDataBundle = {
     { jenisInspeksi: 'Inspeksi Kendaraan Operasional / Tangki Air', noItem: 8, itemPemeriksaan: 'Peralatan Darurat (Tool Set, Dongkrak, P3K, Segitiga, APAR, Ganjal)', standarKriteria: 'Peralatan darurat lengkap di dalam kendaraan' },
     { jenisInspeksi: 'Inspeksi Kendaraan Operasional / Tangki Air', noItem: 9, itemPemeriksaan: 'APD Pengemudi (Seragam, Safety Shoes, Rompi, Helmet, Sarung Tangan)', standarKriteria: 'Pengemudi memakai APD lengkap dan layak' },
     { jenisInspeksi: 'Inspeksi Kendaraan Operasional / Tangki Air', noItem: 10, itemPemeriksaan: 'Kondisi Mesin / Cairan (Radiator, Accu, Oli Mesin/Hidrolik, Air Wiper)', standarKriteria: 'Level cairan mesin cukup dan tidak ada kebocoran' },
-    // Inspeksi Area IPA/WTP
-    { jenisInspeksi: 'Inspeksi Area IPA/WTP', noItem: 1, itemPemeriksaan: 'Penyimpanan Bahan Kimia (PAC, Klorin, Kaporit, Soda Ash)', standarKriteria: 'MSDS/LDKB tersedia, wadah berlabel GHS, bak penampung tumpahan (bund wall) utuh' },
-    { jenisInspeksi: 'Inspeksi Area IPA/WTP', noItem: 2, itemPemeriksaan: 'Emergency Eyewash & Safety Shower', standarKriteria: 'Aliran air bersih lancar, katup mudah dijangkau <10 detik, bebas hambatan' },
-    { jenisInspeksi: 'Inspeksi Area IPA/WTP', noItem: 3, itemPemeriksaan: 'Pagar Pengaman (Guardrail) Bak Koagulasi, Flokulasi & Clarifier', standarKriteria: 'Handrail kokoh tinggi min. 105 cm, lantai grating anti-slip tidak keropos' },
-    { jenisInspeksi: 'Inspeksi Area IPA/WTP', noItem: 4, itemPemeriksaan: 'Akses Ruang Terbatas (Confined Space / Bak Reservoir)', standarKriteria: 'Rambu ruang terbatas terpasang, izin kerja (CSWP) dan gas detector tersedia' },
-    { jenisInspeksi: 'Inspeksi Area IPA/WTP', noItem: 5, itemPemeriksaan: 'Akses Ketinggian Tangki Dosing & Menara Air', standarKriteria: 'Tangga kage pengaman kokoh, wajib penggunaan full body harness > 1,8 m' },
-    { jenisInspeksi: 'Inspeksi Area IPA/WTP', noItem: 6, itemPemeriksaan: 'Ventilasi & Detektor Kebocoran Gas Klorin', standarKriteria: 'Exhaust fan ruang pembubuhan bekerja baik dan alarm deteksi aktif' },
-    // Inspeksi Mekanikal dan Elektrikal
-    { jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', noItem: 1, itemPemeriksaan: 'Pelindung Bagian Berputar (Coupling & Shaft Pompa Intake/Distribusi)', standarKriteria: 'Machine guard terpasang rapat, baut tidak kendur' },
-    { jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', noItem: 2, itemPemeriksaan: 'Kebisingan & Getaran Pompa / Blower / Genset', standarKriteria: 'Getaran wajar tanpa bunyi abnormal, rambu wajib ear muff terpasang bila >85 dB' },
-    { jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', noItem: 3, itemPemeriksaan: 'Panel Tegangan Menengah, Trafo & Switchgear', standarKriteria: 'Matras karet isolasi tersedia, box panel terkunci, grounding < 5 Ohm' },
-    { jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', noItem: 4, itemPemeriksaan: 'Ketersediaan & Penerapan Prosedur LOTO (Lock Out Tag Out)', standarKriteria: 'Gembok LOTO, tag perbaikan, dan catatan isolasi energi digunakan saat servis' },
-    { jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', noItem: 5, itemPemeriksaan: 'Alat Angkat & Angkut (Chain Hoist / Crane Ruang Pompa)', standarKriteria: 'Sertifikat riksa uji aktif, hook pengaman (safety latch) lengkap' },
-    { jenisInspeksi: 'Inspeksi Mekanikal dan Elektrikal', noItem: 6, itemPemeriksaan: 'Kebersihan Sumpit Oli & Bebas Ceceran Pelumas', standarKriteria: 'Lantai ruang pompa/genset kering bebas tumpahan oli/BBM' },
-    // Inspeksi Laboratorium
-    { jenisInspeksi: 'Inspeksi Laboratorium', noItem: 1, itemPemeriksaan: 'Lemari Asam (Fume Hood) & Ventilasi Ruangan', standarKriteria: 'Daya hisap normal, kaca pengaman bersih, tidak dijadikan gudang permanen' },
-    { jenisInspeksi: 'Inspeksi Laboratorium', noItem: 2, itemPemeriksaan: 'Pengelolaan Reagen Kimia & Limbah B3 Cair', standarKriteria: 'Pemisahan bahan asam/basa/oksidator, botol berlabel + MSDS, jerigen limbah B3 tertutup' },
-    { jenisInspeksi: 'Inspeksi Laboratorium', noItem: 3, itemPemeriksaan: 'Peralatan Keselamatan Lab (Eyewash, APAR, Spill Kit, P3K)', standarKriteria: 'Eyewash dites rutin, spill kit kimia lengkap dan siap pakai' },
-    { jenisInspeksi: 'Inspeksi Laboratorium', noItem: 4, itemPemeriksaan: 'APD Analis Laboratorium & Ergonomi Kerja', standarKriteria: 'Jas lab, sarung tangan nitril, kacamata pelindung dipakai; kursi lab ergonomis' },
-    { jenisInspeksi: 'Inspeksi Laboratorium', noItem: 5, itemPemeriksaan: 'Kalibrasi & Keamanan Peralatan Listrik Lab (Autoclave, Oven, Inkubator)', standarKriteria: 'Kabel utuh, steker tahan panas, label kalibrasi masih berlaku' },
-    // Inspeksi Distribusi
-    { jenisInspeksi: 'Inspeksi Distribusi', noItem: 1, itemPemeriksaan: 'Pengamanan Galian Pipa & Penopang Dinding Galian (Shoring)', standarKriteria: 'Terdapat barikade, penahan tanah bila galian >1,5 m, serta jalan akses aman' },
-    { jenisInspeksi: 'Inspeksi Distribusi', noItem: 2, itemPemeriksaan: 'Manajemen Lalu Lintas (Traffic Cone, Rambu Pekerjaan, Lampu Rotary)', standarKriteria: 'Rambu dipasang min. 20 m sebelum zona galian, pekerja memakai rompi reflektif' },
-    { jenisInspeksi: 'Inspeksi Distribusi', noItem: 3, itemPemeriksaan: 'Keselamatan Ruang Terbatas (Chamber Valve / Bak Kontrol Pipa)', standarKriteria: 'Deteksi gas beracun/oksigen dilakukan sebelum masuk chamber, ada petugas standby' },
-    { jenisInspeksi: 'Inspeksi Distribusi', noItem: 4, itemPemeriksaan: 'Alat Pemotong Pipa, Genset Portabel & Pompa Alkon Lapangan', standarKriteria: 'Kabel dan mesin dalam kondisi baik, pemakaian APD mata dan pelindung telinga' },
-    { jenisInspeksi: 'Inspeksi Distribusi', noItem: 5, itemPemeriksaan: 'Ketersediaan Kotak P3K & APAR Mobile Tim Lapangan', standarKriteria: 'Mobil pikap perbaikan jaringan membawa P3K lengkap dan APAR siap pakai' },
     // Inspeksi Kotak P3K
     { jenisInspeksi: 'Inspeksi Kotak P3K', noItem: 1, itemPemeriksaan: 'Kasa Steril & Perban / Pembalut', standarKriteria: 'Jumlah sesuai standar, kemasan utuh, tidak kedaluwarsa' },
     { jenisInspeksi: 'Inspeksi Kotak P3K', noItem: 2, itemPemeriksaan: 'Plester & Kapas', standarKriteria: 'Tersedia cukup, bersih, dan kering' },
@@ -262,7 +234,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '5.2',
     isoPersyaratan: 'Kebijakan K3 memuat komitmen pencegahan cedera/PAK, pemenuhan peraturan, dan peningkatan berkelanjutan.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 Pasal 6 & Lampiran II (1.1.1); UU No. 1 Tahun 1970',
-    ketentuanInternal: 'KEB-PTP-K3-001 (Kebijakan K3 Perumda Tirta Patriot Rev.02)',
+    ketentuanInternal: 'KEB-DEM-K3-001 (Kebijakan K3 PT Contoh Nusantara Rev.02)',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -286,19 +258,19 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '5.3',
     isoPersyaratan: 'Peran, tanggung jawab, dan wewenang dalam SMK3 ditetapkan, dikomunikasikan, dan dipahami pekerja.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 (1.2.1, 1.2.2, 1.4.3); Permenaker No. PER.04/MEN/1987',
-    ketentuanInternal: 'SK Direksi Pembentukan Tim K3 / P2K3 Perumda Air Minum Tirta Patriot',
+    ketentuanInternal: 'SK Direksi Pembentukan Tim K3 / P2K3 PT Contoh Nusantara',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
     id: 'MAP-04',
-    domain: 'Identifikasi Bahaya & Penilaian Risiko (HIRADC)',
+    domain: 'Identifikasi Bahaya & Penilaian Risiko (IBPR)',
     jenisPersyaratan: 'Regulasi',
     pp50Klausul: '2.1.1, 2.1.2 & Pasal 9',
-    pp50Persyaratan: 'Prosedur terdokumentasi HIRADC dilaksanakan oleh petugas kompeten sebagai dasar perencanaan strategi K3.',
+    pp50Persyaratan: 'Prosedur terdokumentasi IBPR dilaksanakan oleh petugas kompeten sebagai dasar perencanaan strategi K3.',
     isoKlausul: '6.1.2 (6.1.2.1–6.1.2.3)',
     isoPersyaratan: 'Proses proaktif berkelanjutan untuk identifikasi bahaya, penilaian risiko K3, dan peluang K3.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 Pasal 9 & Lampiran II (2.1.1, 2.1.2)',
-    ketentuanInternal: 'SOP-PTP-K3-005 (SOP Identifikasi Bahaya, Penilaian & Pengendalian Risiko 5x5)',
+    ketentuanInternal: 'SOP-DEM-K3-005 (SOP Identifikasi Bahaya, Penilaian & Pengendalian Risiko 5x5)',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -310,7 +282,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '6.1.3 & 9.1.2',
     isoPersyaratan: 'Menentukan, mengakses, memperbarui, dan mengevaluasi kepatuhan terhadap persyaratan hukum dan lainnya secara berkala.',
     regulasiTerkait: 'UU No. 1 Tahun 1970; PP No. 50 Tahun 2012; Permenaker terkait teknis K3',
-    ketentuanInternal: 'Daftar Identifikasi & Evaluasi Kepatuhan Peraturan K3 Tirta Patriot',
+    ketentuanInternal: 'Daftar Identifikasi & Evaluasi Kepatuhan Peraturan K3 PT Contoh Nusantara',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -322,7 +294,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '7.5 (7.5.1–7.5.3)',
     isoPersyaratan: 'Pengendalian informasi terdokumentasi mencakup identifikasi, format, tinjauan, persetujuan, distribusi, dan retensi.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 Lampiran II Elemen 4 (4.1.1, 4.1.2, 4.2.1)',
-    ketentuanInternal: 'Daftar Induk Dokumen SMK3 & REK-PTP-K3-2026',
+    ketentuanInternal: 'Daftar Induk Dokumen SMK3 & REK-DEM-K3-2026',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -346,7 +318,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '8.1.1 & 8.1.2',
     isoPersyaratan: 'Perencanaan pengendalian operasional dan penerapan hierarki pengendalian (eliminasi s.d. APD).',
     regulasiTerkait: 'PP No. 50 Tahun 2012 (6.1.1, 6.1.5, 6.4.1); Permenaker No. 12 Tahun 2015',
-    ketentuanInternal: 'IK-PTP-K3-012 (Isolasi Energi LOTO & Keselamatan Ruang Terbatas / Confined Space)',
+    ketentuanInternal: 'IK-DEM-K3-012 (Isolasi Energi LOTO & Keselamatan Ruang Terbatas / Confined Space)',
     metodePemeriksaan: 'Observasi Lapangan',
   },
   {
@@ -370,7 +342,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '8.2',
     isoPersyaratan: 'Kesiapsiagaan dan respons keadaan darurat termasuk pengujian berkala prosedur tanggap darurat.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 (6.7.1, 6.7.4, 6.8.1); PER.04/MEN/1980 (APAR); PER.15/MEN/VIII/2008 (P3K)',
-    ketentuanInternal: 'FORM-PTP-K3-007.1 (Checklist Inspeksi Berkala APAR & Fasilitas Tanggap Darurat)',
+    ketentuanInternal: 'FORM-DEM-K3-007.1 (Checklist Inspeksi Berkala APAR & Fasilitas Tanggap Darurat)',
     metodePemeriksaan: 'Gabungan (Dokumen, Wawancara & Lapangan)',
   },
   {
@@ -382,7 +354,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '8.1.1 & 8.2',
     isoPersyaratan: 'Pengendalian operasional penanganan zat berbahaya dan kesiapan terhadap tumpahan/kebocoran kimia.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 (9.3.1, 9.3.2); Kepmenaker No. KEP.187/MEN/1999',
-    ketentuanInternal: 'Prosedur Penanganan Klorin, PAC & Reagen Laboratorium IPA Tirta Patriot',
+    ketentuanInternal: 'Prosedur Penanganan Klorin, PAC & Reagen Laboratorium IPA PT Contoh Nusantara',
     metodePemeriksaan: 'Observasi Lapangan',
   },
   {
@@ -406,7 +378,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '10.2 & 10.3',
     isoPersyaratan: 'Penanganan insiden, ketidaksesuaian, tindakan korektif penghilangan akar masalah, dan perbaikan berkelanjutan.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 Elemen 8 (8.1.1, 8.2.1, 8.3.1)',
-    ketentuanInternal: 'Alur Pelaporan Insiden K3 & Verifikasi CAPA 1TirtaPatriotK3',
+    ketentuanInternal: `Alur Pelaporan Insiden K3 & Verifikasi CAPA ${APP_CONFIG.qrAppCode}`,
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -418,7 +390,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '9.1.1 & 9.3',
     isoPersyaratan: 'Analisis kinerja K3 dan tinjauan manajemen oleh pimpinan puncak secara terencana.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 Pasal 15 & Lampiran II Elemen 10 (10.1.1, 10.2.1)',
-    ketentuanInternal: 'REK-PTP-K3-2026 (Laporan Bulanan Kinerja K3 & Evaluasi Manajemen)',
+    ketentuanInternal: 'REK-DEM-K3-2026 (Laporan Bulanan Kinerja K3 & Evaluasi Manajemen)',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -430,7 +402,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
     isoKlausul: '9.2.1 & 9.2.2',
     isoPersyaratan: 'Program audit internal K3 untuk memastikan kesesuaian dan keefektifan implementasi SMK3.',
     regulasiTerkait: 'PP No. 50 Tahun 2012 Pasal 14 & Lampiran II (11.1.1–11.1.3); Permenaker No. 26 Tahun 2014',
-    ketentuanInternal: 'Program & Kertas Kerja Audit Internal SMK3 Perumda Tirta Patriot',
+    ketentuanInternal: 'Program & Kertas Kerja Audit Internal SMK3 PT Contoh Nusantara',
     metodePemeriksaan: 'Tinjauan Dokumen',
   },
   {
@@ -447,7 +419,7 @@ export const SMK3_CROSS_MAPPING_MATRIX: Smk3CrossMappingRow[] = [
   },
 ];
 
-export const PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = [
+const LEGACY_PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = [
   {
     klausul: '1.1.1',
     elemen: 'Elemen 1: Pembangunan & Pemeliharaan Komitmen',
@@ -495,17 +467,17 @@ export const PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = [
     dasarHukum: 'PP No. 50 Tahun 2012 (2.1.1 & 2.1.2) & Pasal 9',
     referensiSilang: 'ISO 45001:2018 Klausul 6.1.2 & 6.2.1',
     metodePemeriksaan: 'Tinjauan Dokumen',
-    kriteria: 'Terdapat prosedur terdokumentasi identifikasi potensi bahaya, penilaian, dan pengendalian risiko (HIRADC/IBPR) oleh petugas kompeten.',
+    kriteria: 'Terdapat prosedur terdokumentasi identifikasi potensi bahaya, penilaian, dan pengendalian risiko (IBPR) oleh petugas kompeten.',
     hasil: 'Sesuai',
   },
   {
-    klausul: 'SOP-PTP-K3-005',
-    elemen: 'Elemen 2: Ketentuan Internal Tirta Patriot',
+    klausul: 'SOP-DEM-K3-005',
+    elemen: 'Elemen 2: Ketentuan Internal PT Contoh Nusantara',
     jenisPersyaratan: 'Ketentuan Internal',
-    dasarHukum: 'SOP-PTP-K3-005 Rev.01 Perumda Tirta Patriot',
+    dasarHukum: 'SOP-DEM-K3-005 Rev.01 PT Contoh Nusantara',
     referensiSilang: 'PP 50/2012 (2.1.1) ↔ ISO 45001:2018 (6.1.2)',
     metodePemeriksaan: 'Tinjauan Dokumen',
-    kriteria: 'Dokumen HIRADC/IBPR unit kerja dimutakhirkan menggunakan matriks risiko 5x5 dan evaluasi risiko residual.',
+    kriteria: 'Dokumen IBPR unit kerja dimutakhirkan menggunakan matriks risiko 5x5 dan evaluasi risiko residual.',
     hasil: 'Sesuai',
   },
   {
@@ -549,10 +521,10 @@ export const PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = [
     hasil: 'Sesuai',
   },
   {
-    klausul: 'IK-PTP-K3-012',
-    elemen: 'Elemen 6: Ketentuan Internal Tirta Patriot',
+    klausul: 'IK-DEM-K3-012',
+    elemen: 'Elemen 6: Ketentuan Internal PT Contoh Nusantara',
     jenisPersyaratan: 'Ketentuan Internal',
-    dasarHukum: 'IK-PTP-K3-012 Rev.01 Perumda Tirta Patriot',
+    dasarHukum: 'IK-DEM-K3-012 Rev.01 PT Contoh Nusantara',
     referensiSilang: 'PP 50/2012 (6.1.5) ↔ ISO 45001:2018 (8.1.2)',
     metodePemeriksaan: 'Observasi Lapangan',
     kriteria: 'Penerapan isolasi energi (LOTO) panel MCC pompa dan uji gas sebelum memasuki bak reservoir/chamber valve.',
@@ -579,10 +551,10 @@ export const PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = [
     hasil: 'Sesuai',
   },
   {
-    klausul: 'FORM-PTP-K3-007.1',
-    elemen: 'Elemen 7: Ketentuan Internal Tirta Patriot',
+    klausul: 'FORM-DEM-K3-007.1',
+    elemen: 'Elemen 7: Ketentuan Internal PT Contoh Nusantara',
     jenisPersyaratan: 'Ketentuan Internal',
-    dasarHukum: 'FORM-PTP-K3-007.1 Rev.03 Perumda Tirta Patriot',
+    dasarHukum: 'FORM-DEM-K3-007.1 Rev.03 PT Contoh Nusantara',
     referensiSilang: 'PP 50/2012 (6.7.1 & 7.1.1) ↔ ISO 45001:2018 (8.2 & 9.1.1)',
     metodePemeriksaan: 'Uji Petik / Sampling',
     kriteria: 'Formulir inspeksi bulanan APAR (manometer, tabung, pin segel, selang/nozzle) terisi lengkap beserta dokumentasi foto.',
@@ -650,6 +622,8 @@ export const PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = [
   },
 ];
 
+export const PP50_AUDIT_TEMPLATE: AuditTemplateItem[] = SMK3_AUDIT_166_TEMPLATE;
+
 export const ISO45001_AUDIT_TEMPLATE: AuditTemplateItem[] = [
   {
     klausul: 'ISO 4.1',
@@ -682,13 +656,13 @@ export const ISO45001_AUDIT_TEMPLATE: AuditTemplateItem[] = [
     hasil: 'Sesuai',
   },
   {
-    klausul: 'KEB-PTP-K3-001',
-    elemen: 'Klausul 5: Ketentuan Internal Tirta Patriot',
+    klausul: 'KEB-DEM-K3-001',
+    elemen: 'Klausul 5: Ketentuan Internal PT Contoh Nusantara',
     jenisPersyaratan: 'Ketentuan Internal',
-    dasarHukum: 'KEB-PTP-K3-001 Rev.02 Perumda Tirta Patriot',
+    dasarHukum: 'KEB-DEM-K3-001 Rev.02 PT Contoh Nusantara',
     referensiSilang: 'ISO 45001:2018 (5.2) ↔ PP 50/2012 (1.1.1)',
     metodePemeriksaan: 'Wawancara',
-    kriteria: 'Sosialisasi dan pemahaman pekerja terhadap Kebijakan K3 Perumda Air Minum Tirta Patriot menuju Zero Accident.',
+    kriteria: 'Sosialisasi dan pemahaman pekerja terhadap Kebijakan K3 PT Contoh Nusantara menuju Zero Accident.',
     hasil: 'Sesuai',
   },
   {
@@ -698,7 +672,7 @@ export const ISO45001_AUDIT_TEMPLATE: AuditTemplateItem[] = [
     dasarHukum: 'ISO 45001:2018 Klausul 5.4',
     referensiSilang: 'PP No. 50 Tahun 2012 (1.4.1 & 1.4.3)',
     metodePemeriksaan: 'Wawancara',
-    kriteria: 'Konsultasi dan partisipasi pekerja aktif dalam penyusunan HIRADC, investigasi insiden, dan pengendalian K3.',
+    kriteria: 'Konsultasi dan partisipasi pekerja aktif dalam penyusunan IBPR, investigasi insiden, dan pengendalian K3.',
     hasil: 'Sesuai',
   },
   {
@@ -708,7 +682,7 @@ export const ISO45001_AUDIT_TEMPLATE: AuditTemplateItem[] = [
     dasarHukum: 'ISO 45001:2018 Klausul 6.1.2 (6.1.2.1–6.1.2.3)',
     referensiSilang: 'PP No. 50 Tahun 2012 Elemen 2 (2.1.1 & 2.1.2)',
     metodePemeriksaan: 'Tinjauan Dokumen',
-    kriteria: 'Proses proaktif identifikasi bahaya, penilaian risiko K3 dan peluang K3 (HIRADC/IBPR 5x5) rutin dan non-rutin.',
+    kriteria: 'Proses proaktif identifikasi bahaya, penilaian risiko K3 dan peluang K3 (IBPR 5x5) rutin dan non-rutin.',
     hasil: 'Sesuai',
   },
   {
@@ -836,7 +810,7 @@ export const ISO45001_AUDIT_TEMPLATE: AuditTemplateItem[] = [
 export const INTEGRATED_SMK3_AUDIT_TEMPLATE: AuditTemplateItem[] = [
   ...PP50_AUDIT_TEMPLATE,
   ...ISO45001_AUDIT_TEMPLATE.filter((iso) =>
-    ['ISO 4.1', 'ISO 4.2', 'KEB-PTP-K3-001', 'ISO 6.1.3', 'ISO 6.2.1', 'ISO 9.1.2', 'ISO 9.3'].includes(iso.klausul)
+    ['ISO 4.1', 'ISO 4.2', 'KEB-DEM-K3-001', 'ISO 6.1.3', 'ISO 6.2.1', 'ISO 9.1.2', 'ISO 9.3'].includes(iso.klausul)
   ),
 ];
 
@@ -900,7 +874,7 @@ export function normalizeAuditChecklistItem(
 }
 
 /**
- * Resolves reporting period month (1..12) using Perumda Tirta Patriot's 20th-19th cut-off rule.
+ * Resolves reporting period month (1..12) using PT Contoh Nusantara's 20th-19th cut-off rule.
  */
 export function resolvePeriodeBulan(isoDate: string): number {
   const parts = isoDate.split('-').map(Number);
@@ -949,7 +923,24 @@ export function mergeMasterData(
   };
 
   for (const rec of customRecords) {
-    if (!rec.active) continue;
+    if (!rec.active) {
+      if (rec.category === 'bagian') result.bagian = result.bagian.filter((b) => b.kodeBagian !== rec.code);
+      else if (rec.category === 'area') result.area = result.area.filter((a) => a.kodeArea !== rec.code);
+      else if (rec.category === 'pekerja') result.pekerja = result.pekerja.filter((p) => p.idPekerja !== rec.code);
+      else if (rec.category === 'form') result.formInspeksi = result.formInspeksi.filter((f) => f.kodeForm !== rec.code);
+      else if (rec.category === 'checklist') {
+        result.checklistItems = result.checklistItems.filter(
+          (c) => !(c.jenisInspeksi === rec.extraA && c.noItem === rec.orderIndex)
+        );
+      } else if (rec.category === 'referensi') {
+        const group = (rec.code || 'jenisKejadian') as keyof MasterDataBundle['referensi'];
+        if (result.referensi[group]) result.referensi[group] = result.referensi[group].filter((v) => v !== rec.label);
+      } else if (rec.category === 'periode') {
+        const bulanKe = Number(rec.code);
+        result.periode = result.periode.filter((p) => p.bulanKe !== bulanKe);
+      }
+      continue;
+    }
     if (rec.category === 'bagian') {
       const idx = result.bagian.findIndex((b) => b.kodeBagian === rec.code);
       const item = { kodeBagian: rec.code, namaBagian: rec.label };
@@ -998,8 +989,34 @@ export function mergeMasterData(
       if (result.referensi[group] && !result.referensi[group].includes(rec.label)) {
         result.referensi[group].push(rec.label);
       }
+    } else if (rec.category === 'periode') {
+      const bulanKe = Number(rec.code);
+      const idx = result.periode.findIndex((p) => p.bulanKe === bulanKe);
+      const item = {
+        bulanKe,
+        namaBulan: rec.label,
+        singkatan: rec.extraA || rec.label.slice(0, 3),
+        tglMulai: rec.subLabel || '',
+        tglSelesai: rec.extraB || '',
+        keteranganPola: rec.extraA || '',
+      };
+      if (idx >= 0) result.periode[idx] = item;
+      else result.periode.push(item);
     }
   }
+
+  const removedInspectionTypes = new Set([
+    'inspeksi area ipa/wtp',
+    'inspeksi mekanikal dan elektrikal',
+    'inspeksi laboratorium',
+    'inspeksi distribusi',
+  ]);
+  result.formInspeksi = result.formInspeksi.filter(
+    (form) => !removedInspectionTypes.has(form.jenisInspeksi.trim().toLowerCase())
+  );
+  result.checklistItems = result.checklistItems.filter(
+    (item) => !removedInspectionTypes.has(item.jenisInspeksi.trim().toLowerCase())
+  );
 
   return result;
 }

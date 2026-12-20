@@ -90,10 +90,10 @@ export function IbprPickerModal({
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-bold text-[#0B3A53]">
-              Ambil Data Kebutuhan Investasi dari Database IBPR / HIRADC
+              Ambil Data Kebutuhan Investasi dari Database IBPR
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pilih satu atau beberapa item HIRADC/IBPR yang membutuhkan pengadaan/anggaran K3. Item bertanda Non-Anggaran disembunyikan.
+              Pilih satu atau beberapa item IBPR yang membutuhkan pengadaan/anggaran K3. Item bertanda Non-Anggaran disembunyikan.
             </p>
           </div>
           <button
@@ -405,7 +405,7 @@ export function PlanDetailModal({
             <div className="border border-slate-200 rounded-xl p-4 space-y-2">
               <h4 className="text-xs font-bold text-[#0B3A53] flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 text-amber-600" />
-                Ketertelusuran Database IBPR / HIRADC ({plan.ibprSnapshots.length} item)
+                Ketertelusuran Database IBPR ({plan.ibprSnapshots.length} item)
               </h4>
               <div className="space-y-2">
                 {plan.ibprSnapshots.map((snap) => (

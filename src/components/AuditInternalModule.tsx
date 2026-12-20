@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -199,7 +200,7 @@ export function AuditInternalModule({
             ? 'Persyaratan Regulasi K3'
             : 'Persyaratan Standar ISO 45001:2018',
       jenisPersyaratan: customKategori,
-      dasarHukum: customDasarHukum.trim() || 'Kebijakan & SOP K3 Perumda Tirta Patriot',
+      dasarHukum: customDasarHukum.trim() || `Kebijakan & SOP K3 ${APP_CONFIG.defaultCompanyName}`,
       referensiSilang: customRefSilang.trim() || '-',
       metodePemeriksaan: customMetode,
       kriteria: customKriteria.trim(),
@@ -232,7 +233,7 @@ export function AuditInternalModule({
             ? 'ISO45001'
             : 'SMK3';
       await onCreate({
-        nomorAudit: `AUD/PTP/${codeTag}/${tanggal.slice(0, 4)}/${seq}`,
+        nomorAudit: `AUD/DEM/${codeTag}/${tanggal.slice(0, 4)}/${seq}`,
         standar,
         tanggal,
         kodeBagian,
@@ -357,7 +358,7 @@ export function AuditInternalModule({
     exportSingleModulePdf(
       'Laporan_Audit_Internal_SMK3.pdf',
       'Laporan Evaluasi & Audit Internal SMK3 (PP 50/2012 & ISO 45001:2018)',
-      'Perumda Air Minum Tirta Patriot',
+      APP_CONFIG.appName,
       [
         'No Audit',
         'Standar',
@@ -822,7 +823,7 @@ export function AuditInternalModule({
                 <div className="grid grid-cols-1 md:grid-cols-7 gap-2">
                   <input
                     type="text"
-                    placeholder="No / Kode (mis. SOP-PTP-09)"
+                    placeholder="No / Kode (mis. SOP-DEM-09)"
                     value={customKlausul}
                     onChange={(e) => setCustomKlausul(e.target.value)}
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
@@ -1234,7 +1235,7 @@ export function AuditInternalModule({
                 Rekap Pemenuhan Berdasarkan Kategori Persyaratan (Regulasi · Standar · Ketentuan Internal)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Memisahkan kepatuhan hukum wajib (PP 50/2012 &amp; Permenaker), standar sistem manajemen ISO 45001:2018, serta prosedur internal Perumda Air Minum Tirta Patriot.
+                Memisahkan kepatuhan hukum wajib (PP 50/2012 &amp; Permenaker), standar sistem manajemen ISO 45001:2018, serta prosedur internal PT Contoh Nusantara.
               </p>
             </div>
             <div className="overflow-x-auto border border-slate-200 rounded-lg">

@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type FormEvent } from 'react';
 import { FileSpreadsheet, FileText, HardHat, Plus, Search, Trash2, X } from 'lucide-react';
 import { resolvePeriodeBulan } from '../data/masterDataSeed';
@@ -26,6 +27,11 @@ interface PpeModuleProps {
       jumlahRusak: number;
       jumlahKurang: number;
       kebutuhanTindakan: string;
+      namaPenerima?: string;
+      nip?: string;
+      merek?: string;
+      ukuran?: string;
+      spesifikasi?: string;
     }
   ) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -48,9 +54,14 @@ export function PpeModule({
   const [saving, setSaving] = useState(false);
 
   const [tanggal, setTanggal] = useState(() => new Date().toISOString().slice(0, 10));
+  const [namaPenerima, setNamaPenerima] = useState('');
+  const [nip, setNip] = useState('');
   const [itemApd, setItemApd] = useState(
     () => masterData.referensi.itemApdInfrastruktur[0] || 'Helmet'
   );
+  const [merek, setMerek] = useState('');
+  const [ukuran, setUkuran] = useState('');
+  const [spesifikasi, setSpesifikasi] = useState('');
   const [kodeBagian, setKodeBagian] = useState(() => masterData.bagian[0]?.kodeBagian || 'BG-02');
   const [kodeArea, setKodeArea] = useState(() => masterData.area[0]?.kodeArea || 'AR-01');
   const [jumlahBaik, setJumlahBaik] = useState(10);
@@ -92,10 +103,15 @@ export function PpeModule({
       const yyyymm = tanggal.slice(0, 7).replace('-', '');
       const seq = String(records.length + 1).padStart(3, '0');
       await onCreate({
-        nomorLaporan: `APD-PTP-${yyyymm}-${seq}`,
+        nomorLaporan: `APD-DEM-${yyyymm}-${seq}`,
         tanggal,
         periodeBulan,
+        namaPenerima: namaPenerima.trim(),
+        nip: nip.trim(),
         itemApd,
+        merek: merek.trim(),
+        ukuran: ukuran.trim(),
+        spesifikasi: spesifikasi.trim(),
         kodeBagian: bagian.kodeBagian,
         namaBagian: bagian.namaBagian,
         kodeArea: area.kodeArea,
@@ -108,6 +124,11 @@ export function PpeModule({
         statusTL,
       });
       setKebutuhanTindakan('');
+      setNamaPenerima('');
+      setNip('');
+      setMerek('');
+      setUkuran('');
+      setSpesifikasi('');
       setShowForm(false);
     } finally {
       setSaving(false);
@@ -118,7 +139,12 @@ export function PpeModule({
     const headers = [
       'Tanggal',
       'No Laporan',
-      'Item APD / Infrastruktur',
+      'Nama Penerima',
+      'NIP',
+      'Jenis APD',
+      'Merek',
+      'Ukuran',
+      'Spesifikasi',
       'Bagian',
       'Area Distribusi',
       'Baik',
@@ -131,7 +157,12 @@ export function PpeModule({
     const rows = filtered.map((r) => [
       r.tanggal,
       r.nomorLaporan,
+      r.namaPenerima || '-',
+      r.nip || '-',
       r.itemApd,
+      r.merek || '-',
+      r.ukuran || '-',
+      r.spesifikasi || '-',
       r.namaBagian,
       r.namaArea,
       r.jumlahBaik,
@@ -148,7 +179,7 @@ export function PpeModule({
       exportSingleModulePdf(
         'Pengadaan_Monitoring_APD.pdf',
         'Laporan Pengadaan & Monitoring APD / Infrastruktur K3',
-        'Perumda Air Minum Tirta Patriot',
+        APP_CONFIG.appName,
         headers,
         rows
       );
@@ -206,6 +237,27 @@ export function PpeModule({
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="space-y-1 block">
+              <span className="font-semibold text-slate-700">Nama Penerima</span>
+              <input
+                type="text"
+                required
+                value={namaPenerima}
+                onChange={(e) => setNamaPenerima(e.target.value)}
+                placeholder="Nama lengkap penerima APD"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-semibold text-slate-700">NIP</span>
+              <input
+                type="text"
+                value={nip}
+                onChange={(e) => setNip(e.target.value)}
+                placeholder="Nomor induk pegawai"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1 block">
               <span className="font-semibold text-slate-700">Tanggal</span>
               <input
                 type="date"
@@ -228,6 +280,36 @@ export function PpeModule({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-semibold text-slate-700">Merek APD</span>
+              <input
+                type="text"
+                value={merek}
+                onChange={(e) => setMerek(e.target.value)}
+                placeholder="Contoh: Cheetah, K2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="font-semibold text-slate-700">Ukuran</span>
+              <input
+                type="text"
+                value={ukuran}
+                onChange={(e) => setUkuran(e.target.value)}
+                placeholder="Contoh: L, XL, 42"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1 block lg:col-span-1">
+              <span className="font-semibold text-slate-700">Spesifikasi</span>
+              <input
+                type="text"
+                value={spesifikasi}
+                onChange={(e) => setSpesifikasi(e.target.value)}
+                placeholder="Contoh: SNI, kulit, anti-slip"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
             </label>
             <label className="space-y-1 block">
               <span className="font-semibold text-slate-700">PIC / Pemeriksa</span>
@@ -376,7 +458,10 @@ export function PpeModule({
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
               <tr>
                 <th className="text-left px-4 py-3 font-semibold">Nomor &amp; Tanggal</th>
-                <th className="text-left px-3 py-3 font-semibold">Item APD / Sarana</th>
+                <th className="text-left px-3 py-3 font-semibold">Penerima</th>
+                <th className="text-left px-3 py-3 font-semibold">Jenis APD</th>
+                <th className="text-left px-3 py-3 font-semibold">Merek / Ukuran</th>
+                <th className="text-left px-3 py-3 font-semibold">Spesifikasi</th>
                 <th className="text-left px-3 py-3 font-semibold">Area &amp; Bagian</th>
                 <th className="text-right px-3 py-3 font-semibold">Baik</th>
                 <th className="text-right px-3 py-3 font-semibold">Rusak</th>
@@ -394,9 +479,18 @@ export function PpeModule({
                     <p className="font-mono text-slate-500 tabular-nums mt-0.5">{r.tanggal}</p>
                   </td>
                   <td className="px-3 py-3 font-semibold text-slate-900">
+                    <p className="text-slate-900">{r.namaPenerima || '-'}</p>
+                    <p className="text-[11px] font-normal text-slate-500">NIP: {r.nip || '-'}</p>
+                  </td>
+                  <td className="px-3 py-3 font-semibold text-slate-900">
                     {r.itemApd}
                     <p className="text-[11px] font-normal text-slate-500">PIC: {r.pemeriksa}</p>
                   </td>
+                  <td className="px-3 py-3 text-slate-700">
+                    <p>{r.merek || '-'}</p>
+                    <p className="text-[11px] text-slate-500">Ukuran: {r.ukuran || '-'}</p>
+                  </td>
+                  <td className="px-3 py-3 max-w-xs text-slate-600">{r.spesifikasi || '-'}</td>
                   <td className="px-3 py-3">
                     <p className="text-slate-900">{r.namaArea}</p>
                     <p className="text-[11px] text-slate-500">{r.namaBagian}</p>
@@ -438,7 +532,7 @@ export function PpeModule({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={12} className="px-4 py-8 text-center text-slate-400">
                     Belum ada catatan pengadaan / monitoring APD.
                   </td>
                 </tr>
@@ -460,6 +554,53 @@ export function PpeModule({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Nama Penerima</span>
+                <input
+                  type="text"
+                  value={editItem.namaPenerima || ''}
+                  onChange={(e) => setEditItem({ ...editItem, namaPenerima: e.target.value })}
+                  className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">NIP</span>
+                <input
+                  type="text"
+                  value={editItem.nip || ''}
+                  onChange={(e) => setEditItem({ ...editItem, nip: e.target.value })}
+                  className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Merek</span>
+                <input
+                  type="text"
+                  value={editItem.merek || ''}
+                  onChange={(e) => setEditItem({ ...editItem, merek: e.target.value })}
+                  className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Ukuran</span>
+                <input
+                  type="text"
+                  value={editItem.ukuran || ''}
+                  onChange={(e) => setEditItem({ ...editItem, ukuran: e.target.value })}
+                  className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+            </div>
+            <label className="space-y-1 block">
+              <span className="font-semibold text-slate-700">Spesifikasi</span>
+              <input
+                type="text"
+                value={editItem.spesifikasi || ''}
+                onChange={(e) => setEditItem({ ...editItem, spesifikasi: e.target.value })}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
             <div className="grid grid-cols-3 gap-3">
               <label className="space-y-1 block">
                 <span className="font-semibold text-emerald-700">Baik</span>
@@ -531,6 +672,11 @@ export function PpeModule({
                       jumlahRusak: editItem.jumlahRusak,
                       jumlahKurang: editItem.jumlahKurang,
                       kebutuhanTindakan: editItem.kebutuhanTindakan,
+                      namaPenerima: editItem.namaPenerima,
+                      nip: editItem.nip,
+                      merek: editItem.merek,
+                      ukuran: editItem.ukuran,
+                      spesifikasi: editItem.spesifikasi,
                     });
                     setEditItem(null);
                   } finally {

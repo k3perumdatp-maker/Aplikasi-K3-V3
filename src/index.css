@@ -30,3 +30,188 @@
     color: #0f172a !important;
   }
 }
+
+@page official-k3-report {
+  size: A4 landscape;
+  margin: 7mm;
+}
+
+.official-report-print {
+  page: official-k3-report;
+}
+
+@media print {
+  body.printing-official-report {
+    background: #ffffff !important;
+    margin: 0 !important;
+  }
+  body.printing-official-report #root,
+  body.printing-official-report #root > * {
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body.printing-official-report * {
+    visibility: hidden !important;
+  }
+  body.printing-official-report .official-report-print,
+  body.printing-official-report .official-report-print * {
+    visibility: visible !important;
+  }
+  body.printing-official-report .no-print {
+    display: none !important;
+  }
+  body.printing-official-report .official-report-print {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  body.printing-official-report .report-screen-layout {
+    display: none !important;
+  }
+  body.printing-official-report .report-print-layout {
+    display: block !important;
+  }
+  .report-print-header {
+    display: grid;
+    grid-template-columns: 15mm 1fr 77mm;
+    align-items: center;
+    gap: 3mm;
+    border-bottom: 1.2pt solid #0b3a53;
+    padding-bottom: 2mm;
+    margin-bottom: 2.5mm;
+  }
+  .report-print-header > img {
+    width: 13mm;
+    height: 16mm;
+    object-fit: contain;
+  }
+  .report-print-heading {
+    text-align: center;
+    color: #0b3a53;
+    line-height: 1.2;
+  }
+  .report-print-heading p {
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.3pt;
+  }
+  .report-print-heading h2 {
+    margin-top: 1mm;
+    font-size: 12pt;
+    font-weight: 800;
+  }
+  .report-print-meta {
+    display: grid;
+    gap: 0.6mm;
+    font-size: 6.5pt;
+  }
+  .report-print-meta p {
+    display: grid;
+    grid-template-columns: 22mm 1fr;
+    gap: 1mm;
+  }
+  .report-print-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 4mm;
+  }
+  .report-print-column {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5mm;
+  }
+  .official-report-section {
+    border: 0.6pt solid #64748b !important;
+    border-radius: 0 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .official-report-section-title {
+    padding: 1mm 1.5mm !important;
+    background: #0b3a53 !important;
+    border-bottom: 0 !important;
+    color: #ffffff !important;
+    font-size: 7pt !important;
+    line-height: 1.15;
+    text-transform: uppercase;
+  }
+  .official-report-section table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 6.5pt;
+    line-height: 1.15;
+  }
+  .official-report-section th,
+  .official-report-section td {
+    padding: 0.65mm 1.2mm !important;
+    border: 0.35pt solid #cbd5e1;
+    color: #0f172a !important;
+  }
+  .official-report-section th {
+    background: #e2e8f0 !important;
+    color: #0b3a53 !important;
+    font-weight: 700;
+  }
+  .official-report-section th:first-child,
+  .official-report-section td:first-child {
+    width: 55%;
+  }
+  .official-report-section tr:has(td:first-child) {
+    break-inside: avoid;
+  }
+  .official-report-chart {
+    padding: 1.5mm !important;
+    border: 0.6pt solid #64748b !important;
+    border-radius: 0 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .official-report-chart h4 {
+    font-size: 7pt !important;
+    text-transform: uppercase;
+  }
+  .official-report-chart p,
+  .official-report-chart span {
+    font-size: 6pt !important;
+  }
+  .official-report-chart svg {
+    width: 100%;
+    max-height: 39mm;
+  }
+  .report-print-approval {
+    min-height: 25mm;
+    border: 0.6pt solid #64748b;
+    padding: 1.5mm;
+    font-size: 6.5pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .report-print-approval h3 {
+    margin: -1.5mm -1.5mm 1.5mm;
+    padding: 1mm 1.5mm;
+    background: #0b3a53;
+    color: #ffffff;
+    font-size: 7pt;
+    font-weight: 700;
+  }
+  .report-print-signature {
+    display: flex;
+    flex-direction: column;
+    margin-top: 9mm;
+    border-top: 0.5pt solid #64748b;
+    padding-top: 1mm;
+    width: 65mm;
+  }
+}

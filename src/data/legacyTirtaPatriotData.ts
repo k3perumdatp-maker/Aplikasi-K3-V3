@@ -1,4 +1,5 @@
-import { LEGACY_RAW_D, TIRTA_PATRIOT_LOGO } from './legacyRawDump';
+import { LEGACY_RAW_D } from './legacyRawDump';
+import { GUARDIKA_K3_LOGO } from './guardikaLogo';
 import {
   DEFAULT_MASTER_DATA,
   ISO45001_AUDIT_TEMPLATE,
@@ -22,7 +23,7 @@ import type {
   WorkHourPeriod,
 } from '../types/k3';
 
-export { TIRTA_PATRIOT_LOGO };
+export { GUARDIKA_K3_LOGO as TIRTA_PATRIOT_LOGO };
 
 function cleanId(raw: string, fallbackPrefix: string, idx: number): string {
   const cleaned = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -92,22 +93,22 @@ export function normalizeArea(rawArea?: string): { kodeArea: string; namaArea: s
   if (exact) return exact;
 
   if (lower.includes('teluk buyung') || lower.includes('spam teluk buyung')) {
-    return { kodeArea: 'AR-02', namaArea: s || 'IPA Bekasi Utara (Teluk Buyung)', zona: 'IPA/WTP' };
+    return { kodeArea: 'AR-02', namaArea: s || 'IPA Wilayah Utara (Fasilitas Utama)', zona: 'IPA/WTP' };
   }
   if (lower.includes('rawatembaga') || lower.includes('rawa tembaga')) {
-    return { kodeArea: 'AR-03', namaArea: s || 'IPA Rawa Tembaga', zona: 'IPA/WTP' };
+    return { kodeArea: 'AR-03', namaArea: s || 'IPA Fasilitas Proses', zona: 'IPA/WTP' };
   }
-  if (lower.includes('rawalumbu') || lower.includes('rawa lumbu') || lower.includes('rwl')) {
-    return { kodeArea: 'AR-06', namaArea: s || 'IPA Rawa Lumbu', zona: 'IPA/WTP & Distribusi' };
+  if (lower.includes('area produksi') || lower.includes('rwl')) {
+    return { kodeArea: 'AR-06', namaArea: s || 'IPA Area Produksi', zona: 'IPA/WTP & Distribusi' };
   }
-  if (lower.includes('pondok ungu')) {
-    return { kodeArea: 'AR-04', namaArea: s || 'IPA Pondok Ungu', zona: 'IPA/WTP' };
+  if (lower.includes('zona timur')) {
+    return { kodeArea: 'AR-04', namaArea: s || 'IPA Zona Timur', zona: 'IPA/WTP' };
   }
-  if (lower.includes('kemang pratama')) {
-    return { kodeArea: 'AR-07', namaArea: s || 'IPA Kemang Pratama', zona: 'IPA/WTP & Sarpras' };
+  if (lower.includes('site pengolahan')) {
+    return { kodeArea: 'AR-07', namaArea: s || 'IPA Site Pengolahan', zona: 'IPA/WTP & Sarpras' };
   }
   if (lower.includes('kantor pusat') || lower.includes('gedung utama') || lower.includes('kp')) {
-    return { kodeArea: 'AR-01', namaArea: s || 'Kantor Pusat PERUMDA Tirta Patriot', zona: 'Gedung Utama' };
+    return { kodeArea: 'AR-01', namaArea: s || 'Kantor Pusat PT Contoh Nusantara', zona: 'Gedung Utama' };
   }
   if (lower.includes('kantor cabang')) {
     return { kodeArea: 'AR-11', namaArea: s || 'Kantor Cabang Pelayanan', zona: 'Pelayanan' };
@@ -125,10 +126,10 @@ export function normalizeArea(rawArea?: string): { kodeArea: string; namaArea: s
     return { kodeArea: 'AR-24', namaArea: s || 'Laboratorium Kualitas Air', zona: 'Laboratorium' };
   }
   if (lower.includes('intake')) {
-    return { kodeArea: 'AR-21', namaArea: s || 'Intake Kalimalang/Islamic Center', zona: 'Pengolahan Air' };
+    return { kodeArea: 'AR-21', namaArea: s || 'Intake Intake Utama', zona: 'Pengolahan Air' };
   }
 
-  return { kodeArea: 'AR-01', namaArea: s || 'Kantor Pusat PERUMDA Tirta Patriot', zona: 'Umum' };
+  return { kodeArea: 'AR-01', namaArea: s || 'Kantor Pusat PT Contoh Nusantara', zona: 'Umum' };
 }
 
 function resolveWorkerId(nama: string): string {
@@ -165,7 +166,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       nomorLaporan: String(r.No_Laporan || r.ID_Inspeksi || `INSP-${i + 1}`),
       tanggal,
       periodeBulan: resolvePeriodeBulan(tanggal),
-      kodeForm: form?.kodeForm || 'FORM-PTP-K3-007.1',
+      kodeForm: form?.kodeForm || 'FORM-DEM-K3-007.1',
       jenisInspeksi: String(r.Jenis_Inspeksi || 'Inspeksi APAR'),
       kodeBagian: bag.kodeBagian,
       namaBagian: bag.namaBagian,
@@ -217,7 +218,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       selangNozzle: String(r.Selang_Nozzle || 'B'),
       status: r.Status === 'TEMUAN' ? 'TEMUAN' : 'OK',
       keterangan: String(r.Keterangan || ''),
-      inspektor: String(r.Inspektor || 'Erix Trihartanto'),
+      inspektor: String(r.Inspektor || 'Budi Santoso'),
       createdBy: actorUid,
       source: 'local',
     };
@@ -335,7 +336,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
     const tanggalIdentifikasi = clampDate(r.Tanggal);
     const bag = normalizeBagian(r.Bagian);
     const area = normalizeArea(r.Area);
-    const isAparTB = String(r.Item_Pemeriksaan || '').includes('PTP-SPAM-TB-010');
+    const isAparTB = String(r.Item_Pemeriksaan || '').includes('DEM-SPAM-TB-010');
     const isResolvedTB = isAparTB && (tanggalIdentifikasi === '2026-07-09' || tanggalIdentifikasi === '2026-08-09');
     const tahap = isResolvedTB ? 'Penutupan' : isAparTB ? 'Verifikasi Tim K3' : 'Tindakan Perbaikan';
     return {
@@ -351,13 +352,13 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       deskripsiTemuan: `${r.Jenis_Inspeksi}: ${r.Item_Pemeriksaan}`,
       tingkatRisiko: isAparTB ? 'High (Tinggi)' : 'Medium (Sedang)',
       tahap,
-      picNama: 'Raditya Dwi Saputra, S.P',
+      picNama: 'Ahmad Rizki, S.K3',
       targetSelesai: '2026-12-30',
       rencanaPerbaikan: isAparTB
-        ? 'Penggantian / pengisian ulang tekanan APAR PTP-SPAM-TB-010 dan pemasangan segel pengaman baru.'
+        ? 'Penggantian / pengisian ulang tekanan APAR DEM-SPAM-TB-010 dan pemasangan segel pengaman baru.'
         : `Perbaikan & pemenuhan standar pada item ${r.Item_Pemeriksaan}.`,
       catatanVerifikasi: isResolvedTB ? 'Telah diperbaiki dan diverifikasi oleh Tim K3.' : undefined,
-      verifikator: isResolvedTB ? 'Erix Trihartanto, SH.' : undefined,
+      verifikator: isResolvedTB ? 'Budi Santoso, S.H.' : undefined,
       riwayat: [
         {
           tanggal: tanggalIdentifikasi,
@@ -368,7 +369,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
         {
           tanggal: tanggalIdentifikasi,
           tahap,
-          aktor: 'Raditya Dwi Saputra, S.P',
+          aktor: 'Ahmad Rizki, S.K3',
           catatan: isResolvedTB
             ? 'Verifikasi perbaikan selesai.'
             : 'Penugasan PIC dan pemantauan tindakan perbaikan.',
@@ -401,7 +402,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       detailLokasi: `${r.KELOMPOK_FORM || ''} / ${r.SUB_UNIT || ''} - ${r.UNIT_KERJA || ''}`.slice(0, 195),
       tanggal: clampDate(r.TGL_PENGISIAN, '2026-03-17'),
       tanggalKadaluarsa: '2027-03-17',
-      kondisi: r.KODE_APAR === 'PTP-SPAM-TB-010' ? 'Perlu Perawatan' : 'Siap Pakai',
+      kondisi: r.KODE_APAR === 'DEM-SPAM-TB-010' ? 'Perlu Perawatan' : 'Siap Pakai',
       createdBy: actorUid,
       source: 'local',
     };
@@ -415,7 +416,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       nama: 'Titik Kumpul Utama & Jalur Evakuasi Kantor Pusat',
       kodeBagian: 'BG-02',
       kodeArea: 'AR-01',
-      namaArea: 'Kantor Pusat PERUMDA Tirta Patriot',
+      namaArea: 'Kantor Pusat PT Contoh Nusantara',
       detailLokasi: 'Halaman Parkir Depan Gedung Utama (Area Terbuka Utara)',
       tanggal: '2026-03-01',
       kondisi: 'Siap Pakai',
@@ -427,10 +428,10 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       id: 'EMRG-TK-002',
       tipe: 'Titik Kumpul & Evakuasi',
       kodeAset: 'TK-TB-01',
-      nama: 'Titik Kumpul & Jalur Evakuasi IPA Teluk Buyung',
+      nama: 'Titik Kumpul & Jalur Evakuasi IPA Fasilitas Utama',
       kodeBagian: 'BG-07',
       kodeArea: 'AR-02',
-      namaArea: 'IPA Bekasi Utara (Teluk Buyung)',
+      namaArea: 'IPA Wilayah Utara (Fasilitas Utama)',
       detailLokasi: 'Lapangan Pos Keamanan Gerbang Utama (bebas arah angin gedung kimia)',
       tanggal: '2026-03-01',
       kondisi: 'Siap Pakai',
@@ -442,11 +443,11 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       id: 'EMRG-KNT-001',
       tipe: 'Kontak Darurat',
       kodeAset: 'KNT-DAMKAR-01',
-      nama: 'Dinas Pemadam Kebakaran & Penyelamatan Kota Bekasi',
+      nama: 'Dinas Pemadam Kebakaran & Penyelamatan Kota Contoh',
       kodeBagian: 'BG-02',
       kodeArea: 'AR-01',
-      namaArea: 'Kantor Pusat PERUMDA Tirta Patriot',
-      detailLokasi: 'Posko Damkar Kota Bekasi / Layanan 24 Jam',
+      namaArea: 'Kantor Pusat PT Contoh Nusantara',
+      detailLokasi: 'Posko Damkar Kota Contoh / Layanan 24 Jam',
       tanggal: '2026-01-05',
       kondisi: 'Siap Pakai',
       kontakNomor: '113 / (021) 8895-7805',
@@ -457,10 +458,10 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       id: 'EMRG-KNT-002',
       tipe: 'Kontak Darurat',
       kodeAset: 'KNT-IGD-01',
-      nama: 'IGD RSUD dr. Chasbullah Abdulmadjid Kota Bekasi',
+      nama: 'IGD RSUD dr. Chasbullah Abdulmadjid Kota Contoh',
       kodeBagian: 'BG-03',
       kodeArea: 'AR-01',
-      namaArea: 'Kantor Pusat PERUMDA Tirta Patriot',
+      namaArea: 'Kantor Pusat PT Contoh Nusantara',
       detailLokasi: 'Rujukan Kecelakaan Kerja & Paparan Bahan Kimia',
       tanggal: '2026-01-05',
       kondisi: 'Siap Pakai',
@@ -475,7 +476,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       nama: 'Simulasi Tanggap Darurat Kebakaran & Evakuasi Gedung Kantor Pusat',
       kodeBagian: 'BG-02',
       kodeArea: 'AR-01',
-      namaArea: 'Kantor Pusat PERUMDA Tirta Patriot',
+      namaArea: 'Kantor Pusat PT Contoh Nusantara',
       detailLokasi: 'Seluruh Gedung Utama & Ruang Panel Kantor Pusat',
       tanggal: '2026-08-18',
       kondisi: 'Selesai',
@@ -486,16 +487,16 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
     },
   ];
 
-  // 9. Starter HIRADC / IBPR Air Minum (Module D)
+  // 9. Starter IBPR Air Minum (Module D)
   const hiradcAssessments: HiradcAssessment[] = [
     {
-      id: 'HIRADC-2026-001',
-      nomorDokumen: 'HIRADC-PTP-001/2026',
+      id: 'IBPR-2026-001',
+      nomorDokumen: 'IBPR-DEM-001/2026',
       tanggal: '2026-01-15',
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
       kodeArea: 'AR-02',
-      namaArea: 'IPA Bekasi Utara (Teluk Buyung)',
+      namaArea: 'IPA Wilayah Utara (Fasilitas Utama)',
       aktivitasPekerjaan: 'Pembubuhan & Penggantian Tabung Gas Klorin / Kaporit',
       sumberBahaya: 'Kebocoran gas klorin bertekanan & percikan bahan kimia korosif',
       kategoriBahaya: 'Bahan Kimia Berbahaya',
@@ -510,7 +511,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       residualSeverity: 4,
       residualSkor: 4,
       residualTingkat: 'Low (Rendah)',
-      picPengendalian: 'Raditya Dwi Saputra, S.P',
+      picPengendalian: 'Ahmad Rizki, S.K3',
       targetEvaluasi: '2026-12-30',
       catatanEvaluasi: 'Detektor gas klorin terpasang dan diuji fungsi rutin tiap bulan.',
       status: 'Terkendali',
@@ -518,8 +519,8 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       source: 'local',
     },
     {
-      id: 'HIRADC-2026-002',
-      nomorDokumen: 'HIRADC-PTP-002/2026',
+      id: 'IBPR-2026-002',
+      nomorDokumen: 'IBPR-DEM-002/2026',
       tanggal: '2026-02-10',
       kodeBagian: 'BG-06',
       namaBagian: 'Bagian Distribusi',
@@ -539,7 +540,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       residualSeverity: 3,
       residualSkor: 6,
       residualTingkat: 'Medium (Sedang)',
-      picPengendalian: 'Chinara Abinawa, S.T.',
+      picPengendalian: 'Siti Rahmawati, S.T.',
       targetEvaluasi: '2026-12-20',
       catatanEvaluasi: 'Pengawasan berkala dilakukan lewat Tool Box Meeting lapangan.',
       status: 'Aktif',
@@ -547,13 +548,13 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       source: 'local',
     },
     {
-      id: 'HIRADC-2026-003',
-      nomorDokumen: 'HIRADC-PTP-003/2026',
+      id: 'IBPR-2026-003',
+      nomorDokumen: 'IBPR-DEM-003/2026',
       tanggal: '2026-03-05',
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
       kodeArea: 'AR-03',
-      namaArea: 'IPA Rawa Tembaga',
+      namaArea: 'IPA Fasilitas Proses',
       aktivitasPekerjaan: 'Pembersihan Bak Clarifier / Reservoir (Ruang Terbatas) & Perawatan Pompa',
       sumberBahaya: 'Atmosfer kekurangan oksigen (<19,5%), mesin pompa berputar & panel listrik tegangan menengah',
       kategoriBahaya: 'Ruang Terbatas, Mesin Berputar & Listrik',
@@ -568,15 +569,15 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       residualSeverity: 4,
       residualSkor: 4,
       residualTingkat: 'Low (Rendah)',
-      picPengendalian: 'Erix Trihartanto, SH.',
+      picPengendalian: 'Budi Santoso, S.H.',
       targetEvaluasi: '2026-12-25',
       status: 'Terkendali',
       createdBy: actorUid,
       source: 'local',
     },
     {
-      id: 'HIRADC-2026-004',
-      nomorDokumen: 'HIRADC-PTP-004/2026',
+      id: 'IBPR-2026-004',
+      nomorDokumen: 'IBPR-DEM-004/2026',
       tanggal: '2026-04-12',
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
@@ -596,7 +597,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       residualSeverity: 2,
       residualSkor: 2,
       residualTingkat: 'Low (Rendah)',
-      picPengendalian: 'Nurul Aini S.T.Kes',
+      picPengendalian: 'Maya Lestari, S.T.Kes',
       targetEvaluasi: '2026-12-30',
       status: 'Terkendali',
       createdBy: actorUid,
@@ -608,8 +609,8 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
   const smk3Documents: Smk3Document[] = [
     {
       id: 'DOC-SMK3-001',
-      kodeDokumen: 'KEB-PTP-K3-001',
-      judul: 'Kebijakan Keselamatan dan Kesehatan Kerja (K3) Perumda Air Minum Tirta Patriot',
+      kodeDokumen: 'KEB-DEM-K3-001',
+      judul: 'Kebijakan Keselamatan dan Kesehatan Kerja (K3) PT Contoh Nusantara',
       kategori: 'Kebijakan K3',
       revisi: 'Rev.02',
       tanggalTerbit: '2026-01-02',
@@ -624,8 +625,8 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
     },
     {
       id: 'DOC-SMK3-002',
-      kodeDokumen: 'SOP-PTP-K3-005',
-      judul: 'SOP Identifikasi Bahaya, Penilaian & Pengendalian Risiko (HIRADC / IBPR)',
+      kodeDokumen: 'SOP-DEM-K3-005',
+      judul: 'SOP Identifikasi Bahaya, Penilaian & Pengendalian Risiko (IBPR)',
       kategori: 'SOP K3',
       revisi: 'Rev.01',
       tanggalTerbit: '2026-01-10',
@@ -634,13 +635,13 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       distribusiUnit: 'Tim K3, Bagian Produksi, Bagian Distribusi, Bagian Perencanaan Teknik',
       statusDokumen: 'Berlaku',
       ringkasan: 'Tata cara penyusunan matriks risiko 5x5 dan penentuan hierarki pengendalian di area IPA, jaringan & kantor.',
-      penanggungJawab: 'Raditya Dwi Saputra, S.P',
+      penanggungJawab: 'Ahmad Rizki, S.K3',
       createdBy: actorUid,
       source: 'local',
     },
     {
       id: 'DOC-SMK3-003',
-      kodeDokumen: 'IK-PTP-K3-012',
+      kodeDokumen: 'IK-DEM-K3-012',
       judul: 'Instruksi Kerja Isolasi Energi (LOTO) & Keselamatan Ruang Terbatas (Confined Space)',
       kategori: 'Instruksi Kerja',
       revisi: 'Rev.01',
@@ -650,13 +651,13 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       distribusiUnit: 'Mekanikal Elektrikal, Produksi IPA/WTP, Distribusi',
       statusDokumen: 'Berlaku',
       ringkasan: 'Langkah penguncian MCC pompa & pengecekan kadar gas oksigen sebelum memasuki bak reservoir atau chamber valve.',
-      penanggungJawab: 'Chinara Abinawa, S.T.',
+      penanggungJawab: 'Siti Rahmawati, S.T.',
       createdBy: actorUid,
       source: 'local',
     },
     {
       id: 'DOC-SMK3-004',
-      kodeDokumen: 'FORM-PTP-K3-007.1',
+      kodeDokumen: 'FORM-DEM-K3-007.1',
       judul: 'Formulir Checklist Inspeksi Berkala APAR & Fasilitas Tanggap Darurat',
       kategori: 'Formulir',
       revisi: 'Rev.03',
@@ -666,13 +667,13 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       distribusiUnit: 'Seluruh Unit Kerja & Area IPA/WTP',
       statusDokumen: 'Berlaku',
       ringkasan: 'Formulir pemeriksaan bulanan tekanan manometer, pin segel, selang nozzle, dan tabung APAR.',
-      penanggungJawab: 'Erix Trihartanto, SH.',
+      penanggungJawab: 'Budi Santoso, S.H.',
       createdBy: actorUid,
       source: 'local',
     },
     {
       id: 'DOC-SMK3-005',
-      kodeDokumen: 'REK-PTP-K3-2026',
+      kodeDokumen: 'REK-DEM-K3-2026',
       judul: 'Rekaman Mutu Laporan Bulanan Kinerja K3 & Evaluasi Audit Internal SMK3 2026',
       kategori: 'Rekaman Mutu',
       revisi: 'Rev.00',
@@ -682,7 +683,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       distribusiUnit: 'Direksi, Dewan Pengawas, SPI, Tim K3',
       statusDokumen: 'Berlaku',
       ringkasan: 'Kumpulan rekaman jam kerja aman, FR, SR, hasil inspeksi bulanan & tindak lanjut temuan K3.',
-      penanggungJawab: 'Ailsa Salwa Ri Cahya, S.T.',
+      penanggungJawab: 'Dinda Putri, S.T.',
       createdBy: actorUid,
       source: 'local',
     },
@@ -692,29 +693,29 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
   const internalAudits: InternalAuditRecord[] = [
     {
       id: 'AUD-PP50-2026-01',
-      nomorAudit: 'AUD/PTP/PP50/2026/01',
+      nomorAudit: 'AUD/DEM/PP50/2026/01',
       standar: 'PP No. 50 Tahun 2012',
       tanggal: '2026-10-15',
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
-      auditor: 'Raditya Dwi Saputra, S.P',
-      auditee: 'Kepala Unit Produksi & IPA Teluk Buyung',
+      auditor: 'Ahmad Rizki, S.K3',
+      auditee: 'Kepala Unit Produksi & IPA Fasilitas Utama',
       skorKepatuhan: 90,
       jumlahSesuai: 18,
       jumlahMinor: 2,
       jumlahMajor: 0,
       jumlahOfi: 0,
       ringkasanTemuan:
-        '2 ketidaksesuaian minor terkait pengisian formulir kartu inspeksi APAR ruang kimia (FORM-PTP-K3-007.1) dan pembaruan LDKB/MSDS PAC cair.',
+        '2 ketidaksesuaian minor terkait pengisian formulir kartu inspeksi APAR ruang kimia (FORM-DEM-K3-007.1) dan pembaruan LDKB/MSDS PAC cair.',
       tindakanKorektif:
-        'Pembaharuan kartu inspeksi bulanan APAR PTP-SPAM-TB-010 serta penempatan binder MSDS tahan air di gudang kimia IPA Teluk Buyung.',
+        'Pembaharuan kartu inspeksi bulanan APAR DEM-SPAM-TB-010 serta penempatan binder MSDS tahan air di gudang kimia IPA Fasilitas Utama.',
       evaluasiEfektivitas:
-        'Efektif; pada verifikasi lapangan Oktober–November 2026 seluruh APAR Teluk Buyung berstatus Siap Pakai dan binder MSDS telah terpasang.',
+        'Efektif; pada verifikasi lapangan Oktober–November 2026 seluruh APAR Fasilitas Utama berstatus Siap Pakai dan binder MSDS telah terpasang.',
       catatanGapAnalysis:
-        'Pemenuhan regulasi PP No. 50/2012 mencapai 94% sedangkan ketentuan internal 80% karena kedisiplinan pengisian FORM-PTP-K3-007.1.',
+        'Pemenuhan regulasi PP No. 50/2012 mencapai 94% sedangkan ketentuan internal 80% karena kedisiplinan pengisian FORM-DEM-K3-007.1.',
       statusAudit: 'Selesai',
       checklistAudit: PP50_AUDIT_TEMPLATE.map((item) => {
-        const isFormIssue = item.klausul === 'FORM-PTP-K3-007.1';
+        const isFormIssue = item.klausul === 'FORM-DEM-K3-007.1';
         const isMsdsIssue = item.klausul === '9.3.1';
         return {
           ...item,
@@ -722,21 +723,21 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
           buktiObjektif: isFormIssue
             ? 'Sampling kartu inspeksi APAR ruang kimia bulan September 2026 ditemukan 1 kolom tanda tangan terlewat'
             : isMsdsIssue
-              ? 'Binder MSDS PAC di rak gudang bahan kimia IPA Teluk Buyung edisi lama dan sebagian lembap'
+              ? 'Binder MSDS PAC di rak gudang bahan kimia IPA Fasilitas Utama edisi lama dan sebagian lembap'
               : 'Dokumen SMK3, catatan lapangan, dan wawancara petugas produksi terverifikasi sesuai',
           catatan: isFormIssue
-            ? 'Perlu digitalisasi inspeksi APAR via QR & FORM-PTP-K3-007.1'
+            ? 'Perlu digitalisasi inspeksi APAR via QR & FORM-DEM-K3-007.1'
             : isMsdsIssue
               ? 'Ganti binder MSDS terlapisi plastik & lengkapi LDKB Klorin/PAC mutakhir'
               : 'Memenuhi persyaratan PP No. 50 Tahun 2012',
           temuan: isFormIssue
-            ? 'Pengisian FORM-PTP-K3-007.1 ruang kimia belum konsisten tertanda setiap periode bulan.'
+            ? 'Pengisian FORM-DEM-K3-007.1 ruang kimia belum konsisten tertanda setiap periode bulan.'
             : isMsdsIssue
               ? 'Salinan LDKB/MSDS PAC di area penyimpanan bahan kimia perlu diperbarui dan dilaminasi.'
               : '',
-          pic: isFormIssue || isMsdsIssue ? 'Kepala Unit Produksi & IPA Teluk Buyung' : '',
+          pic: isFormIssue || isMsdsIssue ? 'Kepala Unit Produksi & IPA Fasilitas Utama' : '',
           tindakLanjut: isFormIssue
-            ? 'Kalibrasi & inspeksi ulang APAR PTP-SPAM-TB-010 dengan unggah foto dokumentasi.'
+            ? 'Kalibrasi & inspeksi ulang APAR DEM-SPAM-TB-010 dengan unggah foto dokumentasi.'
             : isMsdsIssue
               ? 'Cetak ulang dan laminasi LDKB/MSDS Klorin dan PAC sesuai Kepmenaker KEP.187/MEN/1999.'
               : '',
@@ -748,12 +749,12 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
     },
     {
       id: 'AUD-ISO-2026-01',
-      nomorAudit: 'AUD/PTP/ISO45001/2026/01',
+      nomorAudit: 'AUD/DEM/ISO45001/2026/01',
       standar: 'ISO 45001:2018',
       tanggal: '2026-11-12',
       kodeBagian: 'BG-06',
       namaBagian: 'Bagian Distribusi',
-      auditor: 'Nurul Aini S.T.Kes',
+      auditor: 'Maya Lestari, S.T.Kes',
       auditee: 'Kepala Bagian Distribusi & Tim Lapangan',
       skorKepatuhan: 88.9,
       jumlahSesuai: 16,
@@ -803,7 +804,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
     },
   ];
 
-  // 12. Starter Rencana Investasi K3 (Terintegrasi IBPR/HIRADC)
+  // 12. Starter Rencana Investasi K3 (Terintegrasi IBPR)
   const investmentPlans: InvestmentPlan[] = [
     {
       id: 'INV-USL-2026-001',
@@ -816,15 +817,15 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       namaArea: 'Unit NRW & Kebocoran Jaringan',
       namaProgram: 'Pengadaan Barikade Galian, Shoring Portable & Lampu Rotary Pekerjaan Pipa',
       kategoriInvestasi: 'Keselamatan Pekerjaan Distribusi & Galian',
-      namaPengusul: 'Chinara Abinawa, S.T.',
+      namaPengusul: 'Siti Rahmawati, S.T.',
       penanggungJawab: 'Kepala Bagian Distribusi',
-      sumberKebutuhan: 'IBPR/HIRADC',
-      hiradcIds: ['HIRADC-2026-002'],
-      nomorIbprRefs: ['HIRADC-PTP-002/2026'],
+      sumberKebutuhan: 'IBPR',
+      hiradcIds: ['IBPR-2026-002'],
+      nomorIbprRefs: ['IBPR-DEM-002/2026'],
       ibprSnapshots: [
         {
-          hiradcId: 'HIRADC-2026-002',
-          nomorDokumen: 'HIRADC-PTP-002/2026',
+          hiradcId: 'IBPR-2026-002',
+          nomorDokumen: 'IBPR-DEM-002/2026',
           namaBagian: 'Bagian Distribusi',
           namaArea: 'Unit NRW & Kebocoran Jaringan',
           aktivitasPekerjaan: 'Pekerjaan Penggalian & Perbaikan Pipa Transmisi di Tepi Jalan Raya',
@@ -876,7 +877,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       prioritasPengajuan: 'Kritis / Segera',
       statusPengajuan: 'Disetujui',
       catatanEvaluasi: 'Disetujui sesuai rekomendasi Tim K3 untuk segera direalisasikan.',
-      dievaluasiOleh: 'Raditya Dwi Saputra, S.P',
+      dievaluasiOleh: 'Ahmad Rizki, S.K3',
       disetujuiOleh: 'Direktur Teknik / Penanggung Jawab K3',
       tanggalPersetujuan: '2026-03-10',
       createdBy: actorUid,
@@ -890,20 +891,20 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
       kodeArea: 'AR-03',
-      namaArea: 'IPA Rawa Tembaga',
+      namaArea: 'IPA Fasilitas Proses',
       namaProgram: 'Pengadaan Multi-Gas Detector & Blower Ventilasi Confined Space',
       kategoriInvestasi: 'Peralatan Pemantauan & Pengukuran K3',
-      namaPengusul: 'Erix Trihartanto, SH.',
+      namaPengusul: 'Budi Santoso, S.H.',
       penanggungJawab: 'Kepala Bagian Produksi',
-      sumberKebutuhan: 'IBPR/HIRADC',
-      hiradcIds: ['HIRADC-2026-003'],
-      nomorIbprRefs: ['HIRADC-PTP-003/2026'],
+      sumberKebutuhan: 'IBPR',
+      hiradcIds: ['IBPR-2026-003'],
+      nomorIbprRefs: ['IBPR-DEM-003/2026'],
       ibprSnapshots: [
         {
-          hiradcId: 'HIRADC-2026-003',
-          nomorDokumen: 'HIRADC-PTP-003/2026',
+          hiradcId: 'IBPR-2026-003',
+          nomorDokumen: 'IBPR-DEM-003/2026',
           namaBagian: 'Bagian Produksi',
-          namaArea: 'IPA Rawa Tembaga',
+          namaArea: 'IPA Fasilitas Proses',
           aktivitasPekerjaan: 'Pembersihan Bak Clarifier / Reservoir (Ruang Terbatas) & Perawatan Pompa',
           sumberBahaya: 'Atmosfer kekurangan oksigen (<19,5%), mesin pompa berputar & panel listrik tegangan menengah',
           risikoDampak: 'Asfiksia di ruang terbatas, terjepit kopling berputar, tersengat listrik',
@@ -927,7 +928,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
           sumberHarga: 'Penawaran Vendor Resmi',
           targetWaktuPengadaan: '2026-05-15',
           prioritasKebutuhan: 'Kritis / Segera',
-          keterangan: 'Untuk tim produksi IPA Rawa Tembaga & Teluk Buyung',
+          keterangan: 'Untuk tim produksi IPA Fasilitas Proses & Fasilitas Utama',
         },
         {
           namaBarang: 'Portable Confined Space Blower + Ducting 10m',
@@ -953,7 +954,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       prioritasPengajuan: 'Kritis / Segera',
       statusPengajuan: 'Direalisasikan',
       catatanEvaluasi: 'Sudah disetujui dan pengadaan telah selesai diserahterimakan.',
-      dievaluasiOleh: 'Raditya Dwi Saputra, S.P',
+      dievaluasiOleh: 'Ahmad Rizki, S.K3',
       disetujuiOleh: 'Penanggung Jawab K3',
       tanggalPersetujuan: '2026-03-25',
       createdBy: actorUid,
@@ -967,20 +968,20 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
       kodeArea: 'AR-02',
-      namaArea: 'IPA Bekasi Utara (Teluk Buyung)',
+      namaArea: 'IPA Wilayah Utara (Fasilitas Utama)',
       namaProgram: 'Penambahan Emergency Eyewash, Safety Shower & SCBA Ruang Klorin',
       kategoriInvestasi: 'Sarana Keselamatan IPA/WTP & Kimia',
-      namaPengusul: 'Raditya Dwi Saputra, S.P',
+      namaPengusul: 'Ahmad Rizki, S.K3',
       penanggungJawab: 'Kepala Bagian Produksi',
-      sumberKebutuhan: 'IBPR/HIRADC',
-      hiradcIds: ['HIRADC-2026-001'],
-      nomorIbprRefs: ['HIRADC-PTP-001/2026'],
+      sumberKebutuhan: 'IBPR',
+      hiradcIds: ['IBPR-2026-001'],
+      nomorIbprRefs: ['IBPR-DEM-001/2026'],
       ibprSnapshots: [
         {
-          hiradcId: 'HIRADC-2026-001',
-          nomorDokumen: 'HIRADC-PTP-001/2026',
+          hiradcId: 'IBPR-2026-001',
+          nomorDokumen: 'IBPR-DEM-001/2026',
           namaBagian: 'Bagian Produksi',
-          namaArea: 'IPA Bekasi Utara (Teluk Buyung)',
+          namaArea: 'IPA Wilayah Utara (Fasilitas Utama)',
           aktivitasPekerjaan: 'Pembubuhan Gas Klorin & Penanganan Bahan Kimia IPA',
           sumberBahaya: 'Kebocoran tabung gas klorin (Cl2) dan percikan larutan PAC/kaporit',
           risikoDampak: 'Iritasi saluran napas akut, keracunan gas, luka bakar kimia pada mata/kulit',
@@ -1022,7 +1023,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       totalJumlahUnit: 4,
       totalEstimasiAnggaran: 62000000,
       anggaranDisetujui: 0,
-      latarBelakang: 'Pembaruan peralatan tanggap darurat kebocoran gas klorin dan bahan kimia koagulan di IPA Bekasi Utara.',
+      latarBelakang: 'Pembaruan peralatan tanggap darurat kebocoran gas klorin dan bahan kimia koagulan di IPA Wilayah Utara.',
       risikoDikendalikan: 'Paparan gas klorin beracun dan luka bakar kimia pada mata/kulit operator.',
       manfaatDiharapkan: 'Waktu respon pertolongan pertama < 10 detik dan perlindungan pernapasan maksimal saat darurat.',
       dampakTidakDilaksanakan: 'Keterlambatan penanggulangan kebocoran klorin dan risiko cedera berat operator.',
@@ -1030,7 +1031,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       prioritasPengajuan: 'Tinggi',
       statusPengajuan: 'Direkomendasikan',
       catatanEvaluasi: 'Direkomendasikan Ketua Tim K3 masuk RKAP K3 Tahun Anggaran 2027.',
-      dievaluasiOleh: 'Raditya Dwi Saputra, S.P',
+      dievaluasiOleh: 'Ahmad Rizki, S.K3',
       createdBy: actorUid,
       source: 'local',
     },
@@ -1046,14 +1047,14 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       kodeBagian: 'BG-07',
       namaBagian: 'Bagian Produksi',
       kodeArea: 'AR-03',
-      namaArea: 'IPA Rawa Tembaga',
+      namaArea: 'IPA Fasilitas Proses',
       namaProgram: 'Pengadaan Multi-Gas Detector & Blower Ventilasi Confined Space',
       kategoriInvestasi: 'Peralatan Pemantauan & Pengukuran K3',
       penanggungJawab: 'Kepala Bagian Produksi',
       rencanaId: 'INV-USL-2026-002',
       nomorUsulanRef: 'USL-K3-2026-002',
-      hiradcIds: ['HIRADC-2026-003'],
-      nomorIbprRefs: ['HIRADC-PTP-003/2026'],
+      hiradcIds: ['IBPR-2026-003'],
+      nomorIbprRefs: ['IBPR-DEM-003/2026'],
       anggaranDisetujuiRef: 36000000,
       jumlahDirencanakanRef: 4,
       rincianBarang: [
@@ -1085,7 +1086,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       biayaTambahan: 0,
       totalTransaksi: 35520000,
       sumberAnggaran: 'RKAP Investasi K3 2026',
-      nomorPoSpk: 'SPK/PTP/K3/2026/041',
+      nomorPoSpk: 'SPK/DEM/K3/2026/041',
       namaPenyedia: 'PT Wahana Safety Nusantara',
       nomorInvoice: 'INV-WSN-260518',
       nilaiKomitmenPengadaan: 35520000,
@@ -1108,10 +1109,10 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       kodeBagian: 'BG-02',
       namaBagian: 'Bagian Umum',
       kodeArea: 'AR-01',
-      namaArea: 'Kantor Pusat PERUMDA Tirta Patriot',
+      namaArea: 'Kantor Pusat PT Contoh Nusantara',
       namaProgram: 'Pengadaan APD Rutin Semester I (Helm, Sepatu Safety, Rompi & Sarung Tangan)',
       kategoriInvestasi: 'Pengadaan APD',
-      penanggungJawab: 'Raditya Dwi Saputra, S.P',
+      penanggungJawab: 'Ahmad Rizki, S.K3',
       rincianBarang: [
         {
           namaBarang: 'Safety Helmet Standar SNI/ANSI + Chin Strap',
@@ -1152,7 +1153,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       biayaTambahan: 250000,
       totalTransaksi: 22422250,
       sumberAnggaran: 'RKAP Biaya Operasional K3 2026',
-      nomorPoSpk: 'PO/PTP/UMM/2026/118',
+      nomorPoSpk: 'PO/DEM/UMM/2026/118',
       namaPenyedia: 'CV Mitra Keselamatan Kerja',
       nomorInvoice: 'INV-MKK-2026-089',
       nilaiKomitmenPengadaan: 22422250,
@@ -1175,10 +1176,10 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       kodeBagian: 'BG-02',
       namaBagian: 'Bagian Umum',
       kodeArea: 'AR-02',
-      namaArea: 'IPA Bekasi Utara (Teluk Buyung)',
+      namaArea: 'IPA Wilayah Utara (Fasilitas Utama)',
       namaProgram: 'Pengisian Ulang APAR & Penggantian Nozzle/Manometer Unit Darurat',
       kategoriInvestasi: 'Peralatan Tanggap Darurat & APAR',
-      penanggungJawab: 'Erix Trihartanto, SH.',
+      penanggungJawab: 'Budi Santoso, S.H.',
       rincianBarang: [
         {
           namaBarang: 'Refill Media APAR Powder ABC 3 Kg & 6 Kg + Uji Tekan',
@@ -1208,7 +1209,7 @@ export function buildLegacySeedBundle(actorUid = 'legacy-seed') {
       biayaTambahan: 0,
       totalTransaksi: 12709500,
       sumberAnggaran: 'Biaya Pemeliharaan Sarana K3',
-      nomorPoSpk: 'SPK/PTP/K3/2026/087',
+      nomorPoSpk: 'SPK/DEM/K3/2026/087',
       namaPenyedia: 'PT Proteksi Api Mandiri',
       nomorInvoice: 'INV-PAM-260722',
       nilaiKomitmenPengadaan: 12709500,

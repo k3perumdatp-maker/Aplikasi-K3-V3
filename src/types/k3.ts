@@ -23,6 +23,7 @@ export const USER_ROLES_LIST: UserRoleName[] = [
 
 export interface UserRoleAssignment {
   uid: string;
+  tenantId?: string;
   email: string;
   nama: string;
   jabatan: string;
@@ -253,7 +254,12 @@ export interface PpeInfrastructureRecord {
   nomorLaporan: string;
   tanggal: string;
   periodeBulan: number;
+  namaPenerima?: string;
+  nip?: string;
   itemApd: string;
+  merek?: string;
+  ukuran?: string;
+  spesifikasi?: string;
   kodeBagian: string;
   namaBagian: string;
   kodeArea: string;
@@ -302,6 +308,7 @@ export interface HiradcAssessment {
   picPengendalian: string;
   targetEvaluasi?: string;
   catatanEvaluasi?: string;
+  dokumenDigital?: DigitalDocumentAttachment[];
   status: 'Aktif' | 'Perlu Review' | 'Terkendali';
   createdBy: string;
   createdAt?: unknown;
@@ -338,7 +345,7 @@ export interface CapaHistoryEntry {
 export interface CorrectiveAction {
   id: string;
   nomorCapa: string;
-  sumberModul: 'Inspeksi' | 'Pelaporan' | 'HIRADC' | 'Audit' | 'Darurat';
+  sumberModul: 'Inspeksi' | 'Pelaporan' | 'IBPR' | 'Audit' | 'Darurat';
   referensiNomor?: string;
   tanggalIdentifikasi: string;
   kodeBagian: string;
@@ -369,6 +376,15 @@ export type Smk3DocCategory =
   | 'Formulir'
   | 'Rekaman Mutu';
 
+export interface DigitalDocumentAttachment {
+  id: string;
+  namaFile: string;
+  mimeType: string;
+  ukuranBytes: number;
+  dataUrl: string;
+  uploadedAt: string;
+}
+
 export interface Smk3Document {
   id: string;
   kodeDokumen: string;
@@ -382,6 +398,7 @@ export interface Smk3Document {
   statusDokumen: 'Berlaku' | 'Review' | 'Kedaluwarsa' | 'Arsip';
   ringkasan?: string;
   penanggungJawab?: string;
+  dokumenDigital?: DigitalDocumentAttachment[];
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -619,7 +636,7 @@ export interface InvestmentRealization {
 }
 
 export type InvestmentSourceNeed =
-  | 'IBPR/HIRADC'
+  | 'IBPR'
   | 'Hasil inspeksi K3'
   | 'Hasil audit K3'
   | 'Kecelakaan kerja'
@@ -736,5 +753,6 @@ export type AppSection =
   | 'apd'
   | 'rekap'
   | 'pengguna'
-  | 'master';
+  | 'master'
+  | 'pengaturan';
 

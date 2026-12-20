@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { APP_CONFIG } from '../config/appConfig';
 
 export async function generateQrDataUrl(payload: string): Promise<string> {
   return QRCode.toDataURL(payload, {
@@ -13,8 +14,8 @@ export async function generateQrDataUrl(payload: string): Promise<string> {
 
 export function buildK3QrPayload(type: 'APAR' | 'AREA', code: string, label: string): string {
   return JSON.stringify({
-    app: '1TirtaPatriotK3',
-    instansi: 'Perumda Air Minum Tirta Patriot',
+    app: APP_CONFIG.qrAppCode,
+    instansi: APP_CONFIG.defaultCompanyName,
     tipe: type,
     kode: code,
     lokasi: label,

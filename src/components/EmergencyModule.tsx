@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -14,18 +15,20 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { EmergencyRecord, EmergencyRecordType, MasterDataBundle } from '../types/k3';
+import type { AparInspectionRecord, EmergencyRecord, EmergencyRecordType, MasterDataBundle } from '../types/k3';
 import { exportSingleModuleExcel, exportSingleModulePdf } from '../utils/exportUtils';
 import { buildK3QrPayload, generateQrDataUrl } from '../utils/qrUtils';
 
 interface EmergencyModuleProps {
   records: EmergencyRecord[];
+  aparInspections: AparInspectionRecord[];
   masterData: MasterDataBundle;
   canEdit: boolean;
   isAdmin: boolean;
   onCreate: (
     data: Omit<EmergencyRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>
   ) => Promise<void>;
+  onAddAparInspectionsToInventory: (inspections: AparInspectionRecord[]) => Promise<void>;
   onUpdate: (
     id: string,
     updates: {
@@ -39,6 +42,8 @@ interface EmergencyModuleProps {
   onDelete: (id: string) => Promise<void>;
 }
 
+type EmergencyDisplayRecord = EmergencyRecord & { inspectionOnly?: boolean };
+
 const EMERGENCY_TABS: EmergencyRecordType[] = [
   'Fasilitas Darurat',
   'Titik Kumpul & Evakuasi',
@@ -46,12 +51,18 @@ const EMERGENCY_TABS: EmergencyRecordType[] = [
   'Simulasi Darurat',
 ];
 
+function normalizeAparCode(code: string | null | undefined): string {
+  return String(code || '').trim().toUpperCase();
+}
+
 export function EmergencyModule({
   records,
+  aparInspections,
   masterData,
   canEdit,
   isAdmin,
   onCreate,
+  onAddAparInspectionsToInventory,
   onUpdate,
   onDelete,
 }: EmergencyModuleProps) {
@@ -62,6 +73,19 @@ export function EmergencyModule({
   const [editItem, setEditItem] = useState<EmergencyRecord | null>(null);
   const [qrModal, setQrModal] = useState<{ title: string; subtitle: string; url: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [syncingInspections, setSyncingInspections] = useState(false);
+  const latestAparByCode = useMemo(() => {
+    const latest = new Map<string, AparInspectionRecord>();
+    aparInspections.forEach((inspection) => {
+      const code = normalizeAparCode(inspection.kodeApar);
+      if (!code) return;
+      const current = latest.get(code);
+      if (!current || inspection.tanggalInspeksi > current.tanggalInspeksi) {
+        latest.set(code, inspection);
+      }
+    });
+    return latest;
+  }, [aparInspections]);
 
   // Form states
   const [tipe, setTipe] = useState<EmergencyRecordType>('Fasilitas Darurat');
@@ -79,40 +103,95 @@ export function EmergencyModule({
   const [evaluasi, setEvaluasi] = useState('');
   const [tindakLanjut, setTindakLanjut] = useState('');
 
+  const unlinkedAparInspections = useMemo(() => {
+    const inventoryCodes = new Set(
+      records
+        .filter((record) => record.tipe === 'Fasilitas Darurat')
+        .map((record) => normalizeAparCode(record.kodeAset))
+    );
+    return [...latestAparByCode.values()]
+      .filter((inspection) => !inventoryCodes.has(normalizeAparCode(inspection.kodeApar)))
+      .sort((a, b) => b.tanggalInspeksi.localeCompare(a.tanggalInspeksi));
+  }, [records, latestAparByCode]);
+
+  const displayRecords = useMemo<EmergencyDisplayRecord[]>(() => {
+    const inspectionRows: EmergencyDisplayRecord[] = unlinkedAparInspections.map((inspection) => {
+      const location = inspection.unitKerja || inspection.subUnit || inspection.kelompok || 'Lokasi tidak teridentifikasi';
+      const area = masterData.area.find((item) => normalizeAparCode(item.namaArea) === normalizeAparCode(location));
+      const hasFinding = inspection.status === 'TEMUAN';
+      return {
+        id: `inspection-only-${inspection.id}`,
+        tipe: 'Fasilitas Darurat',
+        kodeAset: inspection.kodeApar,
+        nama: `APAR ${inspection.jenisApar || 'APAR'} ${inspection.ukuran || ''}`.trim(),
+        kelompok: inspection.kelompok,
+        subUnit: inspection.subUnit || inspection.kelompok,
+        jenisApar: inspection.jenisApar,
+        ukuran: inspection.ukuran,
+        volume: inspection.volume,
+        satuan: inspection.satuan,
+        kodeBagian: inspection.kodeBagian || 'BG-02',
+        kodeArea: area?.kodeArea || 'AR-00',
+        namaArea: area?.namaArea || location,
+        detailLokasi: location,
+        tanggal: inspection.tanggalInspeksi,
+        kondisi: hasFinding ? 'Perlu Perawatan' : 'Siap Pakai',
+        evaluasi: inspection.keterangan,
+        tindakLanjut: hasFinding ? 'Tindak lanjut hasil inspeksi diperlukan.' : undefined,
+        createdBy: inspection.createdBy || 'inspection-derived',
+        source: 'local',
+        inspectionOnly: true,
+      };
+    });
+    return [...records, ...inspectionRows];
+  }, [records, unlinkedAparInspections, masterData.area]);
+
   const subUnits = useMemo(() => {
     const s = new Set<string>();
-    records
+    displayRecords
       .filter((r) => r.tipe === 'Fasilitas Darurat' && r.subUnit)
       .forEach((r) => s.add(String(r.subUnit)));
     return [...s];
-  }, [records]);
+  }, [displayRecords]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
-    return records.filter((r) => {
+    return displayRecords.filter((r) => {
       if (r.tipe !== activeTab) return false;
       if (activeTab === 'Fasilitas Darurat' && filterSubUnit !== 'ALL' && r.subUnit !== filterSubUnit) {
         return false;
       }
+      const latestInspection =
+        r.tipe === 'Fasilitas Darurat' ? latestAparByCode.get(normalizeAparCode(r.kodeAset)) : undefined;
       if (q) {
         return (
           r.kodeAset.toLowerCase().includes(q) ||
           r.nama.toLowerCase().includes(q) ||
           r.namaArea.toLowerCase().includes(q) ||
           (r.detailLokasi || '').toLowerCase().includes(q) ||
-          (r.subUnit || '').toLowerCase().includes(q)
+          (r.subUnit || '').toLowerCase().includes(q) ||
+          (latestInspection?.status || '').toLowerCase().includes(q) ||
+          (latestInspection?.keterangan || '').toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [records, activeTab, filterSubUnit, search]);
+  }, [displayRecords, activeTab, filterSubUnit, search, latestAparByCode]);
 
   const aparStats = useMemo(() => {
     const allApar = records.filter((r) => r.tipe === 'Fasilitas Darurat');
-    const siap = allApar.filter((r) => r.kondisi === 'Siap Pakai').length;
-    const rawat = allApar.filter((r) => r.kondisi !== 'Siap Pakai').length;
-    return { total: allApar.length, siap, rawat };
-  }, [records]);
+    const latest = [...latestAparByCode.values()];
+    const inventoryCodes = new Set(allApar.map((asset) => normalizeAparCode(asset.kodeAset)));
+    const belumDiperiksa = allApar.filter((asset) => !latestAparByCode.has(normalizeAparCode(asset.kodeAset))).length;
+    const asetBelumTerdaftar = latest.filter((inspection) => !inventoryCodes.has(normalizeAparCode(inspection.kodeApar))).length;
+    return {
+      total: allApar.length,
+      siap: latest.filter((inspection) => inspection.status === 'OK').length,
+      rawat: latest.filter((inspection) => inspection.status === 'TEMUAN').length,
+      belumDiperiksa,
+      asetBelumTerdaftar,
+    };
+  }, [records, latestAparByCode]);
 
   const handleOpenQr = async (rec: EmergencyRecord) => {
     const url = await generateQrDataUrl(
@@ -166,24 +245,48 @@ export function EmergencyModule({
   };
 
   const handleExport = (mode: 'xlsx' | 'pdf') => {
-    const headers = ['Kode Aset', 'Kategori', 'Nama / Aset', 'Lokasi', 'Detail', 'Tanggal', 'Kadaluarsa / Kontak', 'Kondisi'];
-    const rows = filtered.map((r) => [
-      r.kodeAset,
-      r.tipe,
-      r.nama,
-      r.namaArea,
-      r.detailLokasi || '-',
-      r.tanggal,
-      r.kontakNomor || r.tanggalKadaluarsa || '-',
-      r.kondisi,
-    ]);
+    const includeAparInspection = activeTab === 'Fasilitas Darurat';
+    const headers = [
+      'Kode Aset',
+      'Kategori',
+      'Nama / Aset',
+      'Lokasi',
+      'Detail',
+      'Tanggal',
+      'Kadaluarsa / Kontak',
+      'Kondisi',
+      ...(includeAparInspection ? ['Hasil Inspeksi APAR Terakhir', 'Tanggal Inspeksi', 'Keterangan Inspeksi'] : []),
+    ];
+    const rows = filtered.map((r) => {
+      const inspection = includeAparInspection
+        ? latestAparByCode.get(normalizeAparCode(r.kodeAset))
+        : undefined;
+      const condition = inspection
+        ? inspection.status === 'OK'
+          ? 'Siap Pakai'
+          : 'Perlu Perawatan'
+        : r.kondisi;
+      return [
+        r.kodeAset,
+        r.tipe,
+        r.nama,
+        r.namaArea,
+        r.detailLokasi || '-',
+        r.tanggal,
+        r.kontakNomor || r.tanggalKadaluarsa || '-',
+        condition,
+        ...(includeAparInspection
+          ? [inspection?.status || 'Belum diperiksa', inspection?.tanggalInspeksi || '-', inspection?.keterangan || '-']
+          : []),
+      ];
+    });
     if (mode === 'xlsx') {
       exportSingleModuleExcel(`Kesiapsiagaan_Darurat_${activeTab.replace(/\W+/g, '_')}.xlsx`, activeTab, headers, rows);
     } else {
       exportSingleModulePdf(
         `Kesiapsiagaan_Darurat_${activeTab.replace(/\W+/g, '_')}.pdf`,
         `Kesiapsiagaan Tanggap Darurat — ${activeTab}`,
-        'Perumda Air Minum Tirta Patriot',
+        APP_CONFIG.appName,
         headers,
         rows
       );
@@ -196,10 +299,28 @@ export function EmergencyModule({
         <div>
           <h2 className="text-lg font-bold text-[#0B3A53]">Kesiapsiagaan &amp; Tanggap Darurat K3</h2>
           <p className="text-xs text-slate-500">
-            Inventaris {aparStats.total} APAR berkode QR, Jalur Evakuasi, Titik Kumpul, Kontak Darurat &amp; Simulasi Tanggap Darurat.
+            Inventaris {aparStats.total} APAR. Hasil inspeksi terbaru ditautkan berdasarkan kode APAR; unit tanpa data inventaris tetap ditampilkan.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canEdit && unlinkedAparInspections.length > 0 && (
+            <button
+              type="button"
+              disabled={syncingInspections}
+              onClick={async () => {
+                setSyncingInspections(true);
+                try {
+                  await onAddAparInspectionsToInventory(unlinkedAparInspections);
+                } finally {
+                  setSyncingInspections(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {syncingInspections ? 'Menambahkan...' : `Masukkan ${unlinkedAparInspections.length} ke Inventaris`}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleExport('xlsx')}
@@ -231,7 +352,7 @@ export function EmergencyModule({
       </div>
 
       {/* Emergency KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 text-xs">
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <span className="text-slate-500 flex items-center gap-1">
             <Flame className="w-3.5 h-3.5 text-[#0B3A53]" /> Total Inventaris APAR
@@ -240,23 +361,27 @@ export function EmergencyModule({
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <span className="text-slate-500 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" /> Status Siap Pakai
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" /> Inspeksi Terakhir OK
           </span>
           <p className="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">{aparStats.siap}</p>
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <span className="text-slate-500 flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-700" /> Perlu Perawatan / Isi Ulang
+            <AlertTriangle className="w-3.5 h-3.5 text-red-700" /> Temuan Inspeksi Terakhir
           </span>
-          <p className="mt-1 text-2xl font-bold text-amber-700 tabular-nums">{aparStats.rawat}</p>
+          <p className="mt-1 text-2xl font-bold text-red-700 tabular-nums">{aparStats.rawat}</p>
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <span className="text-slate-500 flex items-center gap-1">
-            <Siren className="w-3.5 h-3.5 text-red-600" /> Titik Kumpul &amp; Simulasi
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-700" /> Belum Diperiksa
           </span>
-          <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-            {records.filter((r) => r.tipe !== 'Fasilitas Darurat').length} Catatan
-          </p>
+          <p className="mt-1 text-2xl font-bold text-amber-700 tabular-nums">{aparStats.belumDiperiksa}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <span className="text-slate-500 flex items-center gap-1">
+            <Siren className="w-3.5 h-3.5 text-[#0B3A53]" /> Inspeksi Belum Terhubung
+          </span>
+          <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">{aparStats.asetBelumTerdaftar}</p>
         </div>
       </div>
 
@@ -287,7 +412,7 @@ export function EmergencyModule({
                 required
                 value={kodeAset}
                 onChange={(e) => setKodeAset(e.target.value)}
-                placeholder="PTP-KP-021 / TK-RL-01 / SIM-02"
+                placeholder="DEM-KP-021 / TK-RL-01 / SIM-02"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono"
               />
             </label>
@@ -458,7 +583,7 @@ export function EmergencyModule({
                   : 'bg-white text-slate-600 border-slate-200'
               }`}
             >
-              {t} ({records.filter((r) => r.tipe === t).length})
+              {t} ({displayRecords.filter((r) => r.tipe === t).length})
             </button>
           ))}
         </div>
@@ -501,22 +626,33 @@ export function EmergencyModule({
                 <th className="text-left px-3 py-3 font-semibold">Nama &amp; Spesifikasi</th>
                 <th className="text-left px-3 py-3 font-semibold">Lokasi Penempatan</th>
                 <th className="text-left px-3 py-3 font-semibold">Tanggal / Info</th>
-                <th className="text-left px-3 py-3 font-semibold">Kondisi</th>
+                <th className="text-left px-3 py-3 font-semibold">Kondisi / Hasil Inspeksi</th>
                 <th className="text-right px-4 py-3 font-semibold">QR &amp; Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50">
+              {filtered.map((r) => {
+                const latestInspection =
+                  r.tipe === 'Fasilitas Darurat' ? latestAparByCode.get(normalizeAparCode(r.kodeAset)) : undefined;
+                const displayedCondition = latestInspection
+                  ? latestInspection.status === 'OK'
+                    ? 'Siap Pakai'
+                    : 'Perlu Perawatan'
+                  : r.kondisi;
+                return (
+                <tr key={r.id} className={r.inspectionOnly ? 'bg-amber-50/50 hover:bg-amber-50' : 'hover:bg-slate-50'}>
                   <td className="px-4 py-3 align-top font-mono font-bold text-[#0B3A53]">{r.kodeAset}</td>
                   <td className="px-3 py-3 align-top max-w-sm">
                     <p className="font-semibold text-slate-900">{r.nama}</p>
+                    {r.inspectionOnly && (
+                      <p className="text-[11px] text-amber-800 mt-1">Ditampilkan dari hasil inspeksi; belum ada aset master.</p>
+                    )}
                     {r.jenisApar && (
                       <p className="text-[11px] text-slate-500">
                         {r.jenisApar} • {r.ukuran} ({r.volume || 1} {r.satuan || 'tabung'})
                       </p>
                     )}
-                    {r.evaluasi && <p className="text-[11px] text-slate-600 mt-1">{r.evaluasi}</p>}
+                    {r.evaluasi && !r.inspectionOnly && <p className="text-[11px] text-slate-600 mt-1">{r.evaluasi}</p>}
                     {r.tindakLanjut && <p className="text-[11px] text-emerald-700 mt-0.5">TL: {r.tindakLanjut}</p>}
                   </td>
                   <td className="px-3 py-3 align-top">
@@ -537,20 +673,32 @@ export function EmergencyModule({
                   <td className="px-3 py-3 align-top">
                     <span
                       className={`font-semibold inline-flex items-center gap-1 ${
-                        r.kondisi === 'Siap Pakai' || r.kondisi === 'Selesai'
+                        displayedCondition === 'Siap Pakai' || displayedCondition === 'Selesai'
                           ? 'text-emerald-700'
-                          : r.kondisi === 'Perlu Perawatan'
+                          : displayedCondition === 'Perlu Perawatan'
                             ? 'text-amber-700'
                             : 'text-red-700'
                       }`}
                     >
-                      {r.kondisi === 'Siap Pakai' || r.kondisi === 'Selesai' ? (
+                      {displayedCondition === 'Siap Pakai' || displayedCondition === 'Selesai' ? (
                         <CheckCircle2 className="w-3.5 h-3.5" />
                       ) : (
                         <AlertTriangle className="w-3.5 h-3.5" />
                       )}
-                      {r.kondisi}
+                      {displayedCondition}
                     </span>
+                    {latestInspection ? (
+                      <>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Hasil inspeksi {latestInspection.tanggalInspeksi}: {latestInspection.status}
+                        </p>
+                        {latestInspection.keterangan && (
+                          <p className="text-[11px] text-red-700 mt-0.5">{latestInspection.keterangan}</p>
+                        )}
+                      </>
+                    ) : r.tipe === 'Fasilitas Darurat' ? (
+                      <p className="text-[11px] text-slate-500 mt-1">Belum ada hasil inspeksi APAR.</p>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap space-x-2">
                     <button
@@ -560,7 +708,7 @@ export function EmergencyModule({
                     >
                       <QrCode className="w-3.5 h-3.5" /> QR
                     </button>
-                    {canEdit && (
+                    {canEdit && !r.inspectionOnly && (
                       <button
                         type="button"
                         onClick={() => setEditItem({ ...r })}
@@ -569,7 +717,7 @@ export function EmergencyModule({
                         Perbarui
                       </button>
                     )}
-                    {isAdmin && r.source === 'cloud' && (
+                    {isAdmin && r.source === 'cloud' && !r.inspectionOnly && (
                       <button
                         type="button"
                         onClick={() => onDelete(r.id)}
@@ -580,7 +728,8 @@ export function EmergencyModule({
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-400">

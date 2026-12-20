@@ -23,8 +23,8 @@ import type {
   HiradcAssessment,
   IncidentReport,
   InspectionReport,
+  InvestmentRealization,
   MasterDataBundle,
-  PpeInfrastructureRecord,
   WorkHourPeriod,
 } from '../types/k3';
 
@@ -33,7 +33,7 @@ interface DashboardViewProps {
   aparInspections: AparInspectionRecord[];
   incidents: IncidentReport[];
   activities: ActivityReport[];
-  ppeRecords: PpeInfrastructureRecord[];
+  investmentRealizations: InvestmentRealization[];
   workHours: WorkHourPeriod[];
   correctiveActions: CorrectiveAction[];
   hiradcAssessments: HiradcAssessment[];
@@ -50,7 +50,7 @@ export function DashboardView({
   aparInspections,
   incidents,
   activities,
-  ppeRecords,
+  investmentRealizations,
   workHours,
   correctiveActions,
   hiradcAssessments,
@@ -68,9 +68,9 @@ export function DashboardView({
         incidents,
         inspections,
         activities,
-        ppeRecords,
+        investmentRealizations,
       }),
-    [selectedMonth, selectedYear, workHours, incidents, inspections, activities, ppeRecords]
+    [selectedMonth, selectedYear, workHours, incidents, inspections, activities, investmentRealizations]
   );
 
   // Safe days since last work accident (Kecelakaan Kerja)
@@ -113,11 +113,11 @@ export function DashboardView({
         incidents,
         inspections,
         activities,
-        ppeRecords,
+        investmentRealizations,
       });
       return { month: m, label, ...mStat };
     });
-  }, [selectedYear, workHours, incidents, inspections, activities, ppeRecords]);
+  }, [selectedYear, workHours, incidents, inspections, activities, investmentRealizations]);
 
   const maxTrendValue = useMemo(
     () => Math.max(4, ...monthlySeries.map((m) => m.insp + m.keg + m.uc + m.near + m.kk)),
@@ -156,7 +156,7 @@ export function DashboardView({
       .sort((a, b) => b.insp + b.kej - (a.insp + a.kej));
   }, [masterData.bagian, inspections, incidents, correctiveActions, selectedMonth]);
 
-  // Risk distribution across HIRADC + Incidents
+  // Risk distribution across IBPR + Incidents
   const riskDist = useMemo(() => {
     const counts = { low: 0, medium: 0, high: 0, extreme: 0 };
     const countRisk = (r: string) => {
@@ -371,7 +371,7 @@ export function DashboardView({
         {/* Risk Distribution & CAPA Progress */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Profil Tingkat Risiko (HIRADC & Kejadian)</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Profil Tingkat Risiko (IBPR & Kejadian)</h2>
             <p className="text-xs text-slate-500 mb-4">Distribusi keseluruhan bahaya dan kejadian tercatat</p>
             <div className="space-y-3">
               {[
@@ -501,7 +501,7 @@ export function DashboardView({
       <section className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-[#0B3A53]" />
-          <span>Pengadaan APD & Infrastruktur periode terpilih: <strong className="text-slate-900 tabular-nums">{stats.apd}</strong> unit</span>
+          <span>Pengadaan APD & Infrastruktur periode terpilih: <strong className="text-slate-900 tabular-nums">{stats.apd}</strong> item</span>
         </div>
         <div className="flex items-center gap-2">
           <Flame className="w-4 h-4 text-emerald-700" />
@@ -509,7 +509,7 @@ export function DashboardView({
         </div>
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-700" />
-          <span>Kajian HIRADC aktif: <strong className="text-slate-900 tabular-nums">{hiradcAssessments.length}</strong> aktivitas kerja</span>
+          <span>Kajian IBPR aktif: <strong className="text-slate-900 tabular-nums">{hiradcAssessments.length}</strong> aktivitas kerja</span>
         </div>
       </section>
     </div>

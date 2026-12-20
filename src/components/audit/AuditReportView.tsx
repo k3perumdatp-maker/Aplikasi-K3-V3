@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { APP_CONFIG } from '../../config/appConfig';
 import { FileSpreadsheet, FileText, Printer } from 'lucide-react';
-import { TIRTA_PATRIOT_LOGO } from '../../data/legacyTirtaPatriotData';
 import type { InternalAuditRecord } from '../../types/k3';
 import { exportInternalAuditDetailPdf } from '../../utils/exportUtils';
 import {
@@ -95,16 +95,16 @@ export function AuditReportView({
       <article className="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 space-y-6 text-xs text-slate-800">
         <header className="border-b border-slate-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            {TIRTA_PATRIOT_LOGO && (
+            {APP_CONFIG.defaultLogoUrl && (
               <img
-                src={TIRTA_PATRIOT_LOGO}
-                alt="Logo Perumda Air Minum Tirta Patriot"
+                src={APP_CONFIG.defaultLogoUrl}
+                alt={`Logo ${APP_CONFIG.appName}`}
                 className="w-12 h-14 object-contain shrink-0"
               />
             )}
             <div>
               <p className="text-[11px] font-semibold text-slate-500">
-                PERUMDA AIR MINUM TIRTA PATRIOT · SISTEM MANAJEMEN K3
+                {APP_CONFIG.defaultCompanyName.toUpperCase()} · SISTEM MANAJEMEN K3
               </p>
               <h3 className="text-base sm:text-lg font-bold text-[#0B3A53]">
                 Laporan Hasil Evaluasi &amp; Audit Internal SMK3
@@ -280,7 +280,7 @@ export function AuditReportView({
             <p className="text-slate-600">Disusun oleh Lead Auditor K3,</p>
             <div>
               <p className="font-bold text-slate-900 underline">{activeAudit.auditor}</p>
-              <p className="text-[11px] text-slate-500">Tim Audit Internal SMK3 Perumda Tirta Patriot</p>
+              <p className="text-[11px] text-slate-500">Tim Audit Internal SMK3 {APP_CONFIG.defaultCompanyName}</p>
             </div>
           </div>
           <div className="space-y-10">

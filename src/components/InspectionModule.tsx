@@ -1,8 +1,10 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  Edit3,
   FileSpreadsheet,
   FileText,
   Flame,
@@ -76,6 +78,7 @@ interface InspectionModuleProps {
     }
   ) => Promise<void>;
   onDeleteInspection: (id: string) => Promise<void>;
+  onDeleteAparInspection: (id: string) => Promise<void>;
   onEscalateToCapa: (
     draft: Omit<CorrectiveAction, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>
   ) => Promise<void>;
@@ -133,6 +136,7 @@ export function InspectionModule({
   onUpdateInspection,
   onUpdateAparInspection,
   onDeleteInspection,
+  onDeleteAparInspection,
   onEscalateToCapa,
 }: InspectionModuleProps) {
   const [subTab, setSubTab] = useState<'checklist' | 'apar'>('checklist');
@@ -330,7 +334,7 @@ export function InspectionModule({
       const applicable = hasilChecklist.filter((h) => h.kondisi !== 'N/A').length;
       const skorKepatuhan = applicable > 0 ? Number(((itemSesuai / applicable) * 100).toFixed(1)) : 100;
 
-      const noLaporan = `PTP/K3/INSP/${tanggal.replace(/-/g, '')}/${String(inspections.length + 1).padStart(3, '0')}`;
+      const noLaporan = `DEM/K3/INSP/${tanggal.replace(/-/g, '')}/${String(inspections.length + 1).padStart(3, '0')}`;
       const statusTL: StatusTL = itemTidakSesuai > 0 ? 'Open' : 'Closed';
 
       const firstItemPhoto = hasilChecklist.find((h) => h.fotoDataUrl)?.fotoDataUrl;
@@ -340,7 +344,7 @@ export function InspectionModule({
         nomorLaporan: noLaporan,
         tanggal,
         periodeBulan: resolvePeriodeBulan(tanggal),
-        kodeForm: formMeta?.kodeForm || 'FORM-PTP-K3',
+        kodeForm: formMeta?.kodeForm || 'FORM-DEM-K3',
         jenisInspeksi,
         kodeBagian,
         namaBagian: bagMeta?.namaBagian || kodeBagian,
@@ -428,7 +432,7 @@ export function InspectionModule({
       const inspName = workerMeta?.namaPekerja || idInspektor;
       const stamp = `${tanggal.replace(/-/g, '')}-${String(aparInspections.length + 1).padStart(3, '0')}`;
       const idInspeksi = `INSP-APAR-${stamp}`;
-      const noLaporan = `PTP/K3/APAR/${tanggal.slice(0, 7).replace('-', '/')}/${String(inspections.length + 1).padStart(3, '0')}`;
+      const noLaporan = `DEM/K3/APAR/${tanggal.slice(0, 7).replace('-', '/')}/${String(inspections.length + 1).padStart(3, '0')}`;
 
       const batchItems: Omit<AparInspectionRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>[] = [];
       let temuanCount = 0;
@@ -472,7 +476,7 @@ export function InspectionModule({
         nomorLaporan: noLaporan,
         tanggal,
         periodeBulan: resolvePeriodeBulan(tanggal),
-        kodeForm: 'FORM-PTP-K3-007.1',
+        kodeForm: 'FORM-DEM-K3-007.1',
         jenisInspeksi: 'Inspeksi APAR',
         kodeBagian: firstAsset.kodeBagian || 'BG-02',
         namaBagian:
@@ -581,7 +585,7 @@ export function InspectionModule({
         exportSingleModulePdf(
           'Inspeksi_APAR_Per_Unit.pdf',
           'Laporan Pemeriksaan APAR Per Unit',
-          'Perumda Air Minum Tirta Patriot',
+          APP_CONFIG.appName,
           headers,
           rows
         );
@@ -622,7 +626,7 @@ export function InspectionModule({
       exportSingleModulePdf(
         'Rekap_Inspeksi_K3.pdf',
         'Laporan Inspeksi K3 Terpadu',
-        'Perumda Air Minum Tirta Patriot',
+        APP_CONFIG.appName,
         headers,
         rows
       );
@@ -723,7 +727,7 @@ export function InspectionModule({
               >
                 {masterData.formInspeksi.map((f) => (
                   <option key={f.kodeForm} value={f.jenisInspeksi}>
-                    {f.jenisInspeksi} ({f.kodeForm})
+                    {f.jenisInspeksi}
                   </option>
                 ))}
               </select>
@@ -1393,7 +1397,6 @@ export function InspectionModule({
                       </td>
                       <td className="px-3 py-3">
                         <p className="font-medium text-slate-900">{r.jenisInspeksi}</p>
-                        <p className="text-[11px] text-slate-400 font-mono">{r.kodeForm}</p>
                       </td>
                       <td className="px-3 py-3">
                         <p className="text-slate-900">{r.namaArea}</p>
@@ -1440,9 +1443,9 @@ export function InspectionModule({
                           onClick={() => setDetailItem(r)}
                           className="text-xs font-medium text-[#0B3A53] hover:underline cursor-pointer"
                         >
-                          Detail & Foto
+                          <Edit3 className="w-3.5 h-3.5 inline mr-1" />Edit
                         </button>
-                        {isAdmin && r.source === 'cloud' && (
+                        {isAdmin && (
                           <button
                             type="button"
                             onClick={() => onDeleteInspection(r.id)}
@@ -1544,7 +1547,7 @@ export function InspectionModule({
                           onClick={() => setDetailAparItem(r)}
                           className="text-xs font-medium text-[#0B3A53] hover:underline cursor-pointer"
                         >
-                          Foto & Detail
+                          <Edit3 className="w-3.5 h-3.5 inline mr-1" />Edit
                         </button>
                         <button
                           type="button"
@@ -1593,6 +1596,16 @@ export function InspectionModule({
                             className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline cursor-pointer"
                           >
                             <Send className="w-3 h-3" /> Kirim CAPA
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteAparInspection(r.id)}
+                            title="Hapus inspeksi APAR"
+                            className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-800 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Hapus
                           </button>
                         )}
                       </td>

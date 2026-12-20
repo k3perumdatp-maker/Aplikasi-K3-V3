@@ -1,8 +1,10 @@
-import { Fragment, useMemo, useState, type FormEvent } from 'react';
-import { FileSpreadsheet, FileText, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
+import { APP_CONFIG } from '../config/appConfig';
+import { Fragment, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Download, Eye, FileSpreadsheet, FileText, Plus, ShieldAlert, Trash2, Upload, X, Pencil } from 'lucide-react';
 import { exportSingleModuleExcel, exportSingleModulePdf } from '../utils/exportUtils';
 import { RiskLabel } from './StatusText';
-import type { HiradcAssessment, MasterDataBundle } from '../types/k3';
+import type { DigitalDocumentAttachment, HiradcAssessment, MasterDataBundle } from '../types/k3';
+import { compressImageToDataUrl } from '../utils/imageUtils';
 
 interface HiradcModuleProps {
   records: HiradcAssessment[];
@@ -12,17 +14,7 @@ interface HiradcModuleProps {
   onCreate: (data: Omit<HiradcAssessment, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>) => Promise<void>;
   onUpdate: (
     id: string,
-    updates: {
-      rencanaPengendalian: string;
-      residualLikelihood: number;
-      residualSeverity: number;
-      residualSkor: number;
-      residualTingkat: string;
-      picPengendalian: string;
-      targetEvaluasi?: string;
-      catatanEvaluasi?: string;
-      status: 'Aktif' | 'Perlu Review' | 'Terkendali';
-    }
+    updates: Partial<HiradcAssessment>
   ) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }
@@ -66,6 +58,9 @@ export function HiradcModule({
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState<HiradcAssessment | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [createDocs, setCreateDocs] = useState<DigitalDocumentAttachment[]>([]);
+  const [previewDoc, setPreviewDoc] = useState<DigitalDocumentAttachment | null>(null);
+  const [uploadError, setUploadError] = useState('');
 
   const [tanggal, setTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [kodeBagian, setKodeBagian] = useState('BG-07');
@@ -88,6 +83,48 @@ export function HiradcModule({
   const residualSkor = residualLikelihood * residualSeverity;
   const residualTingkat = scoreToRiskLevel(residualSkor);
 
+  const handleDocumentUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    target: 'create' | 'edit'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError('');
+    try {
+      const currentDocs = target === 'create' ? createDocs : (editItem?.dokumenDigital || []);
+      if (currentDocs.length >= 4) throw new Error('Maksimal 4 lampiran per kajian IBPR.');
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        throw new Error('Gunakan file PDF, JPG, PNG, atau WEBP.');
+      }
+      const dataUrl = file.type.startsWith('image/')
+        ? await compressImageToDataUrl(file, 900, 185000)
+        : await new Promise<string>((resolve, reject) => {
+            if (file.size > 100 * 1024) {
+              reject(new Error('Ukuran PDF maksimal 100 KB.'));
+              return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
+            reader.readAsDataURL(file);
+          });
+      const attachment: DigitalDocumentAttachment = {
+        id: `ibpr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        namaFile: file.name,
+        mimeType: file.type,
+        ukuranBytes: file.size,
+        dataUrl,
+        uploadedAt: new Date().toISOString().slice(0, 10),
+      };
+      if (target === 'create') setCreateDocs((prev) => [...prev, attachment]);
+      else if (editItem) setEditItem({ ...editItem, dokumenDigital: [...currentDocs, attachment] });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Gagal mengunggah lampiran.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   // Build 5x5 interactive count matrix
   const matrixCounts = useMemo(() => {
     const grid: number[][] = Array.from({ length: 5 }, () => Array(5).fill(0));
@@ -106,7 +143,7 @@ export function HiradcModule({
       const bag = masterData.bagian.find((b) => b.kodeBagian === kodeBagian);
       const area = masterData.area.find((a) => a.kodeArea === kodeArea);
       await onCreate({
-        nomorDokumen: `HIRADC-PTP-${String(records.length + 1).padStart(3, '0')}/${tanggal.slice(0, 4)}`,
+        nomorDokumen: `IBPR-DEM-${String(records.length + 1).padStart(3, '0')}/${tanggal.slice(0, 4)}`,
         tanggal,
         kodeBagian,
         namaBagian: bag?.namaBagian || kodeBagian,
@@ -128,6 +165,7 @@ export function HiradcModule({
         residualTingkat,
         picPengendalian,
         targetEvaluasi,
+        dokumenDigital: createDocs,
         status: residualSkor <= 4 ? 'Terkendali' : 'Aktif',
       });
       setShowForm(false);
@@ -135,6 +173,7 @@ export function HiradcModule({
       setSumberBahaya('');
       setRisikoDampak('');
       setRencanaPengendalian('');
+      setCreateDocs([]);
     } finally {
       setSubmitting(false);
     }
@@ -146,15 +185,15 @@ export function HiradcModule({
       r.nomorDokumen, r.namaBagian, r.namaArea, r.aktivitasPekerjaan, r.sumberBahaya, `${r.likelihood}×${r.severity}=${r.skorRisiko}`,
       r.tingkatRisiko, r.hierarkiPengendalian, r.rencanaPengendalian, `${r.residualSkor} (${r.residualTingkat})`, r.picPengendalian, r.status,
     ]);
-    if (mode === 'xlsx') exportSingleModuleExcel('Register_HIRADC_IBPR.xlsx', 'HIRADC', headers, rows);
-    else exportSingleModulePdf('Register_HIRADC_IBPR.pdf', 'Register HIRADC / IBPR Perusahaan Air Minum', 'Perumda Air Minum Tirta Patriot', headers, rows);
+    if (mode === 'xlsx') exportSingleModuleExcel('Register_IBPR.xlsx', 'IBPR', headers, rows);
+    else exportSingleModulePdf('Register_IBPR.pdf', 'Register IBPR Perusahaan Air Minum', APP_CONFIG.appName, headers, rows);
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#0B3A53]">HIRADC / IBPR — Penilaian & Pengendalian Risiko</h2>
+          <h2 className="text-lg font-bold text-[#0B3A53]">IBPR — Penilaian & Pengendalian Risiko</h2>
           <p className="text-xs text-slate-500">
             Matriks Risiko 5×5 & Hierarki Pengendalian untuk bahaya khas perusahaan air minum (listrik, pompa, klorin, ruang terbatas, galian).
           </p>
@@ -168,7 +207,7 @@ export function HiradcModule({
           </button>
           {canEdit && (
             <button type="button" onClick={() => setShowForm((s) => !s)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3A53] text-white px-4 py-2 text-xs font-semibold cursor-pointer">
-              <Plus className="w-4 h-4" /> {showForm ? 'Tutup Form' : 'Tambah Kajian HIRADC'}
+              <Plus className="w-4 h-4" /> {showForm ? 'Tutup Form' : 'Tambah Kajian IBPR'}
             </button>
           )}
         </div>
@@ -333,9 +372,31 @@ export function HiradcModule({
             <textarea rows={2} required value={rencanaPengendalian} onChange={(e) => setRencanaPengendalian(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
           </label>
 
+          <div className="space-y-2">
+            <span className="font-semibold text-slate-700">Lampiran Bukti IBPR</span>
+            <input
+              type="file"
+              accept=".pdf,image/jpeg,image/png,image/webp"
+              onChange={(e) => void handleDocumentUpload(e, 'create')}
+              className="block w-full rounded-lg border border-slate-300 px-3 py-2"
+            />
+            {uploadError && <p className="text-red-600">{uploadError}</p>}
+            {createDocs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {createDocs.map((doc) => (
+                  <div key={doc.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
+                    <span className="max-w-48 truncate">{doc.namaFile}</span>
+                    <button type="button" onClick={() => setPreviewDoc(doc)} className="text-[#0B3A53]" title="Pratinjau"><Eye className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => setCreateDocs((prev) => prev.filter((item) => item.id !== doc.id))} className="text-red-600" title="Hapus lampiran"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-slate-300 px-4 py-2 cursor-pointer">Batal</button>
-            <button type="submit" disabled={submitting} className="rounded-lg bg-emerald-700 text-white px-5 py-2 font-semibold cursor-pointer">Simpan HIRADC</button>
+            <button type="submit" disabled={submitting} className="rounded-lg bg-emerald-700 text-white px-5 py-2 font-semibold cursor-pointer">Simpan IBPR</button>
           </div>
         </form>
       )}
@@ -382,12 +443,17 @@ export function HiradcModule({
                     <p className="text-[11px] text-slate-500 mt-0.5">{r.status}</p>
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap space-x-2">
-                    {canEdit && (
-                      <button type="button" onClick={() => setEditItem(r)} className="text-[#0B3A53] font-medium hover:underline cursor-pointer">
-                        Evaluasi
+                    {(r.dokumenDigital?.length || 0) > 0 && (
+                      <button type="button" onClick={() => setPreviewDoc(r.dokumenDigital![0])} className="inline-flex items-center gap-1 text-[#0B3A53] font-medium hover:underline cursor-pointer" title="Pratinjau lampiran">
+                        <Eye className="w-3.5 h-3.5" /> Lampiran
                       </button>
                     )}
-                    {isAdmin && r.source === 'cloud' && (
+                    {canEdit && (
+                      <button type="button" onClick={() => setEditItem({ ...r })} className="inline-flex items-center gap-1 text-[#0B3A53] font-medium hover:underline cursor-pointer" title="Edit atau evaluasi IBPR">
+                        <Pencil className="w-3.5 h-3.5" /> Edit
+                      </button>
+                    )}
+                    {isAdmin && (
                       <button type="button" onClick={() => onDelete(r.id)} className="text-red-600 hover:text-red-800 cursor-pointer">
                         <Trash2 className="w-3.5 h-3.5 inline" />
                       </button>
@@ -403,16 +469,94 @@ export function HiradcModule({
       {/* Evaluation Modal */}
       {editItem && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-5 space-y-4 text-xs">
+          <div className="bg-white rounded-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="text-sm font-bold text-[#0B3A53]">Evaluasi Berkala — {editItem.nomorDokumen}</h3>
+              <h3 className="text-sm font-bold text-[#0B3A53]">Edit & Evaluasi IBPR — {editItem.nomorDokumen}</h3>
               <button type="button" onClick={() => setEditItem(null)} className="text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Nomor Dokumen</span>
+                <input value={editItem.nomorDokumen} onChange={(e) => setEditItem({ ...editItem, nomorDokumen: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Tanggal</span>
+                <input type="date" value={editItem.tanggal} onChange={(e) => setEditItem({ ...editItem, tanggal: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Unit Kerja</span>
+                <select value={editItem.kodeBagian} onChange={(e) => {
+                  const bag = masterData.bagian.find((b) => b.kodeBagian === e.target.value);
+                  setEditItem({ ...editItem, kodeBagian: e.target.value, namaBagian: bag?.namaBagian || e.target.value });
+                }} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+                  {masterData.bagian.map((b) => <option key={b.kodeBagian} value={b.kodeBagian}>{b.kodeBagian} — {b.namaBagian}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 block sm:col-span-2">
+                <span className="font-semibold text-slate-700">Aktivitas Pekerjaan</span>
+                <input value={editItem.aktivitasPekerjaan} onChange={(e) => setEditItem({ ...editItem, aktivitasPekerjaan: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Kategori Bahaya</span>
+                <select value={editItem.kategoriBahaya} onChange={(e) => setEditItem({ ...editItem, kategoriBahaya: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+                  {HAZARD_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-semibold text-slate-700">Sumber Bahaya</span>
+                <input value={editItem.sumberBahaya} onChange={(e) => setEditItem({ ...editItem, sumberBahaya: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </label>
+              <label className="space-y-1 block sm:col-span-2">
+                <span className="font-semibold text-slate-700">Risiko & Dampak Potensial</span>
+                <input value={editItem.risikoDampak} onChange={(e) => setEditItem({ ...editItem, risikoDampak: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </label>
             </div>
             <label className="block space-y-1">
               <span className="font-semibold text-slate-700">Rencana & Implementasi Pengendalian</span>
               <textarea rows={3} value={editItem.rencanaPengendalian} onChange={(e) => setEditItem({ ...editItem, rencanaPengendalian: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
             </label>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <label className="space-y-1 block">
+                <span>Area / Lokasi</span>
+                <select value={editItem.kodeArea} onChange={(e) => {
+                  const area = masterData.area.find((a) => a.kodeArea === e.target.value);
+                  setEditItem({ ...editItem, kodeArea: e.target.value, namaArea: area?.namaArea || e.target.value });
+                }} className="w-full rounded border border-slate-300 px-2 py-1.5">
+                  {masterData.area.map((a) => <option key={a.kodeArea} value={a.kodeArea}>{a.namaArea}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span>Likelihood Awal</span>
+                <input type="number" min={1} max={5} value={editItem.likelihood} onChange={(e) => {
+                  const likelihood = Number(e.target.value);
+                  const skorRisiko = likelihood * editItem.severity;
+                  setEditItem({ ...editItem, likelihood, skorRisiko, tingkatRisiko: scoreToRiskLevel(skorRisiko) });
+                }} className="w-full rounded border border-slate-300 px-2 py-1.5" />
+              </label>
+              <label className="space-y-1 block">
+                <span>Severity Awal</span>
+                <input type="number" min={1} max={5} value={editItem.severity} onChange={(e) => {
+                  const severity = Number(e.target.value);
+                  const skorRisiko = editItem.likelihood * severity;
+                  setEditItem({ ...editItem, severity, skorRisiko, tingkatRisiko: scoreToRiskLevel(skorRisiko) });
+                }} className="w-full rounded border border-slate-300 px-2 py-1.5" />
+              </label>
+              <label className="space-y-1 block">
+                <span>Hierarki</span>
+                <select value={editItem.hierarkiPengendalian} onChange={(e) => setEditItem({ ...editItem, hierarkiPengendalian: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5">
+                  {HIERARCHY_CONTROLS.map((h) => <option key={h} value={h}>{h}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <label className="space-y-1 block sm:col-span-2">
+                <span>PIC Pengendalian</span>
+                <input value={editItem.picPengendalian} onChange={(e) => setEditItem({ ...editItem, picPengendalian: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5" />
+              </label>
+              <label className="space-y-1 block">
+                <span>Target Evaluasi</span>
+                <input type="date" value={editItem.targetEvaluasi || ''} onChange={(e) => setEditItem({ ...editItem, targetEvaluasi: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5" />
+              </label>
               <label className="space-y-1 block">
                 <span>Residual L (1–5)</span>
                 <input type="number" min={1} max={5} value={editItem.residualLikelihood} onChange={(e) => {
@@ -442,28 +586,61 @@ export function HiradcModule({
               <span className="font-semibold text-slate-700">Catatan Evaluasi Berkala</span>
               <textarea rows={2} value={editItem.catatanEvaluasi || ''} onChange={(e) => setEditItem({ ...editItem, catatanEvaluasi: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
             </label>
+            <div className="space-y-2">
+              <span className="font-semibold text-slate-700">Lampiran Bukti IBPR</span>
+              <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={(e) => void handleDocumentUpload(e, 'edit')} className="block w-full rounded-lg border border-slate-300 px-3 py-2" />
+              {uploadError && <p className="text-red-600">{uploadError}</p>}
+              {(editItem.dokumenDigital?.length || 0) > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {editItem.dokumenDigital!.map((doc) => (
+                    <div key={doc.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
+                      <span className="max-w-48 truncate">{doc.namaFile}</span>
+                      <button type="button" onClick={() => setPreviewDoc(doc)} className="text-[#0B3A53]" title="Pratinjau"><Eye className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => setEditItem({ ...editItem, dokumenDigital: (editItem.dokumenDigital || []).filter((item) => item.id !== doc.id) })} className="text-red-600" title="Hapus lampiran"><Trash2 className="h-3.5 w-3.5" /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditItem(null)} className="rounded-lg border border-slate-300 px-4 py-2 cursor-pointer">Batal</button>
               <button
                 type="button"
                 onClick={async () => {
-                  await onUpdate(editItem.id, {
-                    rencanaPengendalian: editItem.rencanaPengendalian,
-                    residualLikelihood: editItem.residualLikelihood,
-                    residualSeverity: editItem.residualSeverity,
-                    residualSkor: editItem.residualSkor,
-                    residualTingkat: editItem.residualTingkat,
-                    picPengendalian: editItem.picPengendalian,
-                    targetEvaluasi: editItem.targetEvaluasi,
-                    catatanEvaluasi: editItem.catatanEvaluasi,
-                    status: editItem.status,
-                  });
+                  await onUpdate(editItem.id, editItem);
                   setEditItem(null);
                 }}
                 className="rounded-lg bg-[#0B3A53] text-white px-4 py-2 font-semibold cursor-pointer"
               >
                 Simpan Evaluasi
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {previewDoc && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-5xl w-full h-[85vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#0B3A53] truncate">{previewDoc.namaFile}</p>
+                <p className="text-[11px] text-slate-500">{previewDoc.mimeType}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a href={previewDoc.dataUrl} download={previewDoc.namaFile} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
+                  <Download className="h-3.5 w-3.5" /> Unduh
+                </a>
+                <button type="button" onClick={() => setPreviewDoc(null)} className="text-slate-500"><X className="h-5 w-5" /></button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-100 p-3">
+              {previewDoc.mimeType === 'application/pdf' ? (
+                <iframe title={previewDoc.namaFile} src={previewDoc.dataUrl} className="h-full w-full rounded border-0" />
+              ) : (
+                <div className="h-full overflow-auto flex items-center justify-center">
+                  <img src={previewDoc.dataUrl} alt={previewDoc.namaFile} className="max-h-full max-w-full object-contain" />
+                </div>
+              )}
             </div>
           </div>
         </div>

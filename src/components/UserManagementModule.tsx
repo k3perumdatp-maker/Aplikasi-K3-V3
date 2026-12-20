@@ -1,8 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { APP_CONFIG } from '../config/appConfig';
 import {
   Activity,
   CheckCircle2,
   KeyRound,
+  Pencil,
   Search,
   Shield,
   Trash2,
@@ -27,6 +29,7 @@ interface UserManagementModuleProps {
     entry: Omit<UserRoleAssignment, 'assignedBy' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onRemoveRole: (uid: string) => Promise<void>;
+  onCreateInvitation: (email: string, role: UserRoleName) => Promise<string>;
 }
 
 const ROLE_MATRICES: Array<{ role: UserRoleName; scope: string }> = [
@@ -35,7 +38,7 @@ const ROLE_MATRICES: Array<{ role: UserRoleName; scope: string }> = [
   { role: 'Ketua Tim K3', scope: 'Akses penuh pengesahan laporan bulanan, verifikasi CAPA, audit & user.' },
   { role: 'Sekretaris Tim K3', scope: 'Verifikasi & penutupan CAPA, kelola dokumen SMK3, audit & jam kerja.' },
   { role: 'Koordinator', scope: 'Verifikasi lapangan, penutupan CAPA, audit internal & monitoring unit.' },
-  { role: 'Anggota Tim K3', scope: 'Input & pembaruan inspeksi, insiden, HIRADC, pelatihan & unggah bukti CAPA.' },
+  { role: 'Anggota Tim K3', scope: 'Input & pembaruan inspeksi, insiden, IBPR, pelatihan & unggah bukti CAPA.' },
   { role: 'Kepala Unit', scope: 'Lihat & tindak lanjuti temuan, inspeksi & CAPA khusus pada unit kerjanya.' },
   { role: 'Direksi / Manajemen', scope: 'Akses baca lintas seluruh unit untuk pemantauan kinerja, audit & laporan.' },
 ];
@@ -49,6 +52,7 @@ export function UserManagementModule({
   currentUid,
   onUpsertRole,
   onRemoveRole,
+  onCreateInvitation,
 }: UserManagementModuleProps) {
   const [tab, setTab] = useState<'roles' | 'logs'>('roles');
   const [searchLog, setSearchLog] = useState('');
@@ -61,6 +65,11 @@ export function UserManagementModule({
   const [jabatan, setJabatan] = useState('Anggota Tim K3');
   const [role, setRole] = useState<UserRoleName>('Anggota Tim K3');
   const [unitKode, setUnitKode] = useState('ALL');
+  const [invitationEmail, setInvitationEmail] = useState('');
+  const [invitationRole, setInvitationRole] = useState<UserRoleName>('Anggota Tim K3');
+  const [invitationCode, setInvitationCode] = useState('');
+  const [editingUid, setEditingUid] = useState('');
+  const [editDraft, setEditDraft] = useState<UserRoleAssignment | null>(null);
 
   const filteredLogs = useMemo(() => {
     const q = searchLog.toLowerCase().trim();
@@ -94,6 +103,40 @@ export function UserManagementModule({
       setUid('');
       setEmail('');
       setNama('');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startEdit = (entry: UserRoleAssignment) => {
+    setEditingUid(entry.uid);
+    setEditDraft({ ...entry });
+  };
+
+  const cancelEdit = () => {
+    setEditingUid('');
+    setEditDraft(null);
+  };
+
+  const saveEdit = async () => {
+    if (!editDraft) return;
+    setSaving(true);
+    try {
+      await onUpsertRole({
+        uid: editDraft.uid,
+        tenantId: editDraft.tenantId,
+        email: editDraft.email.trim(),
+        nama: editDraft.nama.trim(),
+        jabatan: editDraft.jabatan.trim(),
+        role: editDraft.role,
+        unitKode: editDraft.role === 'Kepala Unit'
+          ? (editDraft.unitKode === 'ALL'
+            ? masterData.bagian[0]?.kodeBagian || 'BG-07'
+            : editDraft.unitKode)
+          : 'ALL',
+        active: editDraft.active,
+      });
+      cancelEdit();
     } finally {
       setSaving(false);
     }
@@ -141,7 +184,7 @@ export function UserManagementModule({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
               {ROLE_MATRICES.map((m) => (
                 <div key={m.role} className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                  <p className="font-bold text-[#0B3A53]">{m.role}</p>
+                  <p className="font-bold text-[#0B3A53]">{APP_CONFIG.roleLabels?.[m.role] || m.role}</p>
                   <p className="text-[11px] text-slate-600 mt-1">{m.scope}</p>
                 </div>
               ))}
@@ -184,7 +227,7 @@ export function UserManagementModule({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@perumda-tp.co.id"
+                    placeholder={APP_CONFIG.adminEmailDefault}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2"
                   />
                 </label>
@@ -218,7 +261,7 @@ export function UserManagementModule({
                   >
                     {USER_ROLES_LIST.map((r) => (
                       <option key={r} value={r}>
-                        {r}
+                        {APP_CONFIG.roleLabels?.[r] || r}
                       </option>
                     ))}
                   </select>
@@ -252,6 +295,58 @@ export function UserManagementModule({
             </form>
           )}
 
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#0B3A53]">Undang Pengguna ke Perusahaan</h3>
+              <p className="text-xs text-slate-500">Kirim kode undangan kepada pengguna agar ia mendaftar dalam tenant ini.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_220px_auto] gap-3 items-end">
+              <label className="space-y-1 block">
+                <span className="text-xs font-semibold text-slate-700">Email pengguna</span>
+                <input
+                  type="email"
+                  value={invitationEmail}
+                  onChange={(event) => setInvitationEmail(event.target.value)}
+                  placeholder="nama@perusahaan.com"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-xs font-semibold text-slate-700">Peran</span>
+                <select
+                  value={invitationRole}
+                  onChange={(event) => setInvitationRole(event.target.value as UserRoleName)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                >
+                  {USER_ROLES_LIST.map((roleName) => (
+                    <option key={roleName} value={roleName}>{APP_CONFIG.roleLabels?.[roleName] || roleName}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={!invitationEmail.trim() || saving}
+                onClick={async () => {
+                  setSaving(true);
+                  try {
+                    const code = await onCreateInvitation(invitationEmail.trim(), invitationRole);
+                    setInvitationCode(code);
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="h-9 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Buat Undangan
+              </button>
+            </div>
+            {invitationCode && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                Kode undangan: <strong className="font-mono">{invitationCode}</strong>
+              </div>
+            )}
+          </div>
+
           {/* Assigned Roles Table */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
             <div className="overflow-x-auto">
@@ -269,49 +364,134 @@ export function UserManagementModule({
                 <tbody className="divide-y divide-slate-100">
                   {roles.map((r) => (
                     <tr key={r.uid} className="hover:bg-slate-50">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">{r.nama}</p>
-                        <p className="font-mono text-[11px] text-slate-400">{r.uid}</p>
-                      </td>
-                      <td className="px-3 py-3">
-                        <p className="text-slate-700">{r.email || '-'}</p>
-                        <p className="text-[11px] text-slate-500">{r.jabatan}</p>
-                      </td>
-                      <td className="px-3 py-3 font-semibold text-[#0B3A53]">{r.role}</td>
-                      <td className="px-3 py-3 font-mono text-slate-700">{r.unitKode}</td>
-                      <td className="px-3 py-3">
-                        <span className={`inline-flex items-center gap-1 font-medium ${r.active ? 'text-emerald-700' : 'text-red-700'}`}>
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {r.active ? 'Aktif' : 'Nonaktif'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                        {isAdmin && (
-                          <>
+                      {editingUid === r.uid && editDraft ? (
+                        <>
+                          <td className="px-4 py-3">
+                            <input
+                              value={editDraft.nama}
+                              onChange={(e) => setEditDraft({ ...editDraft, nama: e.target.value })}
+                              className="w-full rounded border border-slate-300 px-2 py-1.5 font-semibold"
+                            />
+                            <p className="mt-1 font-mono text-[11px] text-slate-400">{r.uid}</p>
+                          </td>
+                          <td className="px-3 py-3 space-y-1.5">
+                            <input
+                              type="email"
+                              value={editDraft.email}
+                              onChange={(e) => setEditDraft({ ...editDraft, email: e.target.value })}
+                              className="w-full rounded border border-slate-300 px-2 py-1.5"
+                            />
+                            <input
+                              value={editDraft.jabatan}
+                              onChange={(e) => setEditDraft({ ...editDraft, jabatan: e.target.value })}
+                              className="w-full rounded border border-slate-300 px-2 py-1.5"
+                            />
+                          </td>
+                          <td className="px-3 py-3">
+                            <select
+                              value={editDraft.role}
+                              onChange={(e) => setEditDraft({ ...editDraft, role: e.target.value as UserRoleName })}
+                              className="w-full rounded border border-slate-300 px-2 py-1.5 font-semibold"
+                            >
+                              {USER_ROLES_LIST.map((roleName) => (
+                                <option key={roleName} value={roleName}>
+                                  {APP_CONFIG.roleLabels?.[roleName] || roleName}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-3 py-3">
+                            <select
+                              value={editDraft.role === 'Kepala Unit' ? editDraft.unitKode : 'ALL'}
+                              disabled={editDraft.role !== 'Kepala Unit'}
+                              onChange={(e) => setEditDraft({ ...editDraft, unitKode: e.target.value })}
+                              className="w-full rounded border border-slate-300 px-2 py-1.5 disabled:bg-slate-50"
+                            >
+                              <option value="ALL">ALL</option>
+                              {masterData.bagian.map((b) => (
+                                <option key={b.kodeBagian} value={b.kodeBagian}>{b.kodeBagian}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-3 py-3">
                             <button
                               type="button"
-                              onClick={() => onUpsertRole({ ...r, active: !r.active })}
-                              className="text-[#0B3A53] hover:underline cursor-pointer"
+                              onClick={() => setEditDraft({ ...editDraft, active: !editDraft.active })}
+                              className={`rounded border px-2 py-1.5 font-medium ${editDraft.active ? 'border-emerald-200 text-emerald-700' : 'border-red-200 text-red-700'}`}
                             >
-                              {r.active ? 'Nonaktifkan' : 'Aktifkan'}
+                              {editDraft.active ? 'Aktif' : 'Nonaktif'}
                             </button>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
                             <button
                               type="button"
-                              onClick={() => onRemoveRole(r.uid)}
-                              className="text-red-600 hover:text-red-800 cursor-pointer"
-                              title="Hapus Peran"
+                              disabled={saving || !editDraft.nama.trim()}
+                              onClick={saveEdit}
+                              className="rounded bg-[#0B3A53] px-2.5 py-1.5 text-white disabled:opacity-50"
                             >
-                              <Trash2 className="w-3.5 h-3.5 inline" />
+                              {saving ? 'Menyimpan...' : 'Simpan'}
                             </button>
-                          </>
-                        )}
-                      </td>
+                            <button type="button" onClick={cancelEdit} className="text-slate-600 hover:underline">
+                              Batal
+                            </button>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-slate-900">{r.nama}</p>
+                            <p className="font-mono text-[11px] text-slate-400">{r.uid}</p>
+                          </td>
+                          <td className="px-3 py-3">
+                            <p className="text-slate-700">{r.email || '-'}</p>
+                            <p className="text-[11px] text-slate-500">{r.jabatan}</p>
+                          </td>
+                          <td className="px-3 py-3 font-semibold text-[#0B3A53]">
+                            {APP_CONFIG.roleLabels?.[r.role] || r.role}
+                          </td>
+                          <td className="px-3 py-3 font-mono text-slate-700">{r.unitKode}</td>
+                          <td className="px-3 py-3">
+                            <span className={`inline-flex items-center gap-1 font-medium ${r.active ? 'text-emerald-700' : 'text-red-700'}`}>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {r.active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                            {isAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startEdit(r)}
+                                  className="inline-flex items-center gap-1 text-[#0B3A53] hover:underline cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onUpsertRole({ ...r, active: !r.active })}
+                                  className="text-[#0B3A53] hover:underline cursor-pointer"
+                                >
+                                  {r.active ? 'Nonaktifkan' : 'Aktifkan'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveRole(r.uid)}
+                                  className="text-red-600 hover:text-red-800 cursor-pointer"
+                                  title="Hapus Peran"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 inline" />
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))}
                   {roles.length === 0 && (
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                        Belum ada daftar peran tambahan di koleksi user_roles. Akun utama k3perumdatp@gmail.com otomatis menjadi Administrator.
+                        Menunggu sinkronisasi daftar pengguna tenant.
                       </td>
                     </tr>
                   )}

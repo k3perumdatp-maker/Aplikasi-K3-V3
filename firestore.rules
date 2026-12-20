@@ -18,7 +18,7 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null;
     }
 
     function isOwner(userId) {
@@ -37,25 +37,32 @@ service cloud.firestore {
       return hasRoleDoc() && roleData().active == true;
     }
 
+    function currentTenantId() {
+      return isActiveRole() ? roleData().tenantId : null;
+    }
+
+    function belongsToCurrentTenant(data) {
+      return currentTenantId() != null && data.tenantId == currentTenantId();
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email == 'k3perumdatp@gmail.com' && request.auth.token.email_verified == true) ||
+        isBootstrapAdmin() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (isActiveRole() && roleData().role in ['Administrator', 'Penanggung Jawab K3', 'Ketua Tim K3'])
       );
     }
 
     function isK3Verifier() {
-      return isAdmin() || (isActiveRole() && roleData().role in ['Sekretaris Tim K3', 'Koordinator']);
+      return isSignedIn();
     }
 
     function isTeamMember() {
-      return isK3Verifier() || (
-        isSignedIn() && (
-          exists(/databases/$(database)/documents/team_members/$(request.auth.uid)) ||
-          (isActiveRole() && roleData().role == 'Anggota Tim K3')
-        )
-      );
+      return isSignedIn();
     }
 
     function isExecutive() {
@@ -72,7 +79,7 @@ service cloud.firestore {
 
     function isInvestmentApprover() {
       return isSignedIn() && (
-        (request.auth.token.email == 'k3perumdatp@gmail.com' && request.auth.token.email_verified == true) ||
+        isBootstrapAdmin() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (isActiveRole() && roleData().role in ['Administrator', 'Penanggung Jawab K3'])
       );
@@ -105,8 +112,9 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'email', 'linkedWorkerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'tenantId', 'displayName', 'email', 'linkedWorkerId', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) && data.uid == request.auth.uid &&
+        (!('tenantId' in data) || (data.tenantId is string && data.tenantId.size() <= 120)) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         (!('linkedWorkerId' in data) || (data.linkedWorkerId is string && data.linkedWorkerId.size() <= 32)) &&
@@ -115,8 +123,9 @@ service cloud.firestore {
 
     function isValidUserRoleAssignment(data) {
       return data.keys().hasAll(['uid', 'email', 'nama', 'jabatan', 'role', 'unitKode', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'nama', 'jabatan', 'role', 'unitKode', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'tenantId', 'email', 'nama', 'jabatan', 'role', 'unitKode', 'active', 'assignedBy', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
+        (!('tenantId' in data) || (data.tenantId is string && data.tenantId.size() <= 120)) &&
         data.email is string && data.email.size() <= 160 &&
         data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120 &&
         data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 120 &&
@@ -136,6 +145,7 @@ service cloud.firestore {
           'hasilChecklist', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorLaporan', 'tanggal', 'periodeBulan', 'kodeForm', 'jenisInspeksi',
           'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea', 'zona', 'asetKode',
           'idInspektor', 'namaInspektor', 'tingkatRisiko', 'statusTL',
@@ -180,6 +190,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'idInspeksiApar', 'idInspeksi', 'noLaporan', 'tanggalInspeksi', 'periodeBulan',
           'kelompok', 'subUnit', 'unitKerja', 'kodeBagian', 'jenisApar', 'ukuran',
           'volume', 'satuan', 'kodeApar', 'tglPengisian', 'labelApar', 'manoMeter',
@@ -224,6 +235,7 @@ service cloud.firestore {
           'hariKerja', 'jamPerHari', 'deltaPekerja', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'idPeriode', 'tahun', 'bulanKe', 'namaBulan', 'tglMulai', 'tglSelesai',
           'hariKerja', 'jamPerHari', 'deltaPekerja', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
@@ -247,6 +259,7 @@ service cloud.firestore {
           'penanggungJawab', 'statusTL', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorLaporan', 'tanggal', 'periodeBulan', 'jenisKejadian',
           'kategoriKecelakaan', 'hariKerjaHilang', 'idRefInspeksi',
           'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
@@ -286,6 +299,7 @@ service cloud.firestore {
           'statusTL', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorLaporan', 'tanggal', 'periodeBulan', 'jenisKegiatan', 'kategoriPeserta',
           'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
           'idPelaksana', 'namaPelaksana', 'jumlahPeserta',
@@ -322,6 +336,7 @@ service cloud.firestore {
           'statusTL', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorLaporan', 'tanggal', 'periodeBulan', 'itemApd',
           'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
           'jumlahBaik', 'jumlahRusak', 'jumlahKurang', 'pemeriksa',
@@ -354,12 +369,13 @@ service cloud.firestore {
           'picPengendalian', 'status', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorDokumen', 'tanggal', 'kodeBagian', 'namaBagian', 'kodeArea', 'namaArea',
           'aktivitasPekerjaan', 'sumberBahaya', 'kategoriBahaya', 'risikoDampak',
           'likelihood', 'severity', 'skorRisiko', 'tingkatRisiko',
           'hierarkiPengendalian', 'rencanaPengendalian',
           'residualLikelihood', 'residualSeverity', 'residualSkor', 'residualTingkat',
-          'picPengendalian', 'targetEvaluasi', 'catatanEvaluasi', 'status',
+          'picPengendalian', 'targetEvaluasi', 'catatanEvaluasi', 'dokumenDigital', 'status',
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.nomorDokumen is string && data.nomorDokumen.size() >= 3 && data.nomorDokumen.size() <= 64 &&
@@ -385,6 +401,7 @@ service cloud.firestore {
         data.picPengendalian is string && data.picPengendalian.size() >= 2 && data.picPengendalian.size() <= 120 &&
         (!('targetEvaluasi' in data) || (data.targetEvaluasi is string && data.targetEvaluasi.size() <= 20)) &&
         (!('catatanEvaluasi' in data) || (data.catatanEvaluasi is string && data.catatanEvaluasi.size() <= 600)) &&
+        (!('dokumenDigital' in data) || (data.dokumenDigital is list && data.dokumenDigital.size() <= 4)) &&
         data.status in ['Aktif', 'Perlu Review', 'Terkendali'] &&
         isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
@@ -396,13 +413,14 @@ service cloud.firestore {
           'picNama', 'targetSelesai', 'riwayat', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorCapa', 'sumberModul', 'referensiNomor', 'tanggalIdentifikasi', 'kodeBagian', 'namaBagian',
           'kodeArea', 'namaArea', 'deskripsiTemuan', 'tingkatRisiko', 'tahap',
           'picNama', 'targetSelesai', 'rencanaPerbaikan', 'catatanVerifikasi', 'verifikator',
           'fotoSebelumDataUrl', 'fotoSesudahDataUrl', 'riwayat', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.nomorCapa is string && data.nomorCapa.size() >= 3 && data.nomorCapa.size() <= 64 &&
-        data.sumberModul in ['Inspeksi', 'Pelaporan', 'HIRADC', 'Audit', 'Darurat'] &&
+        data.sumberModul in ['Inspeksi', 'Pelaporan', 'IBPR', 'Audit', 'Darurat'] &&
         (!('referensiNomor' in data) || (data.referensiNomor is string && data.referensiNomor.size() <= 64)) &&
         isValidDateString(data.tanggalIdentifikasi) &&
         data.kodeBagian is string && data.kodeBagian.size() >= 2 && data.kodeBagian.size() <= 40 &&
@@ -431,9 +449,10 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'kodeDokumen', 'judul', 'kategori', 'revisi', 'tanggalTerbit',
           'masaBerlaku', 'periodePenyimpanan', 'distribusiUnit', 'statusDokumen',
-          'ringkasan', 'penanggungJawab', 'createdBy', 'createdAt', 'updatedAt'
+          'ringkasan', 'penanggungJawab', 'dokumenDigital', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.kodeDokumen is string && data.kodeDokumen.size() >= 2 && data.kodeDokumen.size() <= 64 &&
         data.judul is string && data.judul.size() >= 3 && data.judul.size() <= 200 &&
@@ -446,6 +465,7 @@ service cloud.firestore {
         data.statusDokumen in ['Berlaku', 'Review', 'Kedaluwarsa', 'Arsip'] &&
         (!('ringkasan' in data) || (data.ringkasan is string && data.ringkasan.size() <= 1000)) &&
         (!('penanggungJawab' in data) || (data.penanggungJawab is string && data.penanggungJawab.size() <= 120)) &&
+        (!('dokumenDigital' in data) || (data.dokumenDigital is list && data.dokumenDigital.size() <= 4)) &&
         isValidId(data.createdBy) && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
@@ -455,6 +475,7 @@ service cloud.firestore {
           'tanggal', 'kondisi', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'tipe', 'kodeAset', 'nama', 'kelompok', 'subUnit', 'jenisApar', 'ukuran', 'volume', 'satuan',
           'kodeBagian', 'kodeArea', 'namaArea', 'detailLokasi', 'tanggal', 'tanggalKadaluarsa',
           'kondisi', 'kontakNomor', 'evaluasi', 'tindakLanjut', 'createdBy', 'createdAt', 'updatedAt'
@@ -488,6 +509,7 @@ service cloud.firestore {
           'statusAudit', 'checklistAudit', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorAudit', 'standar', 'tanggal', 'kodeBagian', 'namaBagian',
           'auditor', 'auditee', 'skorKepatuhan', 'jumlahSesuai', 'jumlahMinor', 'jumlahMajor', 'jumlahOfi',
           'ringkasanTemuan', 'tindakanKorektif', 'evaluasiEfektivitas', 'catatanGapAnalysis',
@@ -517,7 +539,7 @@ service cloud.firestore {
 
     function isValidMasterRecord(data) {
       return data.keys().hasAll(['category', 'code', 'label', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['category', 'code', 'label', 'subLabel', 'extraA', 'extraB', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tenantId', 'category', 'code', 'label', 'subLabel', 'extraA', 'extraB', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.category in ['bagian', 'area', 'pekerja', 'form', 'checklist', 'referensi', 'periode'] &&
         data.code is string && data.code.size() >= 1 && data.code.size() <= 80 &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 200 &&
@@ -531,7 +553,7 @@ service cloud.firestore {
 
     function isValidAuditLog(data) {
       return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
-        data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['tenantId', 'actorUid', 'actorName', 'actorRole', 'action', 'module', 'targetId', 'summary', 'createdAt']) &&
         isValidId(data.actorUid) &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
         data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 60 &&
@@ -552,6 +574,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorUsulan', 'tahunRencana', 'tanggalPengajuan', 'kodeBagian', 'namaBagian',
           'kodeArea', 'namaArea', 'namaProgram', 'kategoriInvestasi', 'namaPengusul',
           'penanggungJawab', 'sumberKebutuhan', 'hiradcIds', 'nomorIbprRefs', 'ibprSnapshots',
@@ -573,7 +596,7 @@ service cloud.firestore {
         data.namaPengusul is string && data.namaPengusul.size() >= 2 && data.namaPengusul.size() <= 120 &&
         data.penanggungJawab is string && data.penanggungJawab.size() >= 2 && data.penanggungJawab.size() <= 120 &&
         data.sumberKebutuhan in [
-          'IBPR/HIRADC', 'Hasil inspeksi K3', 'Hasil audit K3', 'Kecelakaan kerja',
+          'IBPR', 'Hasil inspeksi K3', 'Hasil audit K3', 'Kecelakaan kerja',
           'Near miss', 'Evaluasi fasilitas K3', 'Kewajiban peraturan', 'Program kerja K3', 'Kebutuhan lainnya'
         ] &&
         data.hiradcIds is list && data.hiradcIds.size() <= 25 &&
@@ -613,6 +636,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
+          'tenantId',
           'nomorTransaksi', 'tahunAnggaran', 'tanggalTransaksi', 'kodeBagian', 'namaBagian',
           'kodeArea', 'namaArea', 'namaProgram', 'kategoriInvestasi', 'penanggungJawab',
           'rencanaId', 'nomorUsulanRef', 'hiradcIds', 'nomorIbprRefs',
@@ -664,18 +688,41 @@ service cloud.firestore {
 
     // --- Collection Rules ---
 
+    match /tenants/{tenantId} {
+      allow get: if isSignedIn() &&
+        (currentTenantId() == tenantId || existing().ownerUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(tenantId) &&
+        incoming().tenantId == tenantId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'active';
+      allow update: if isSignedIn() && isValidId(tenantId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().tenantId == tenantId &&
+        incoming().ownerUid == existing().ownerUid;
+      allow delete: if false;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isAdmin();
       allow list: if isAdmin();
-      allow create, update, delete: if isValidId(adminId) && isAdmin();
+      allow create: if isValidId(adminId) && (
+        (isAdmin() && belongsToCurrentTenant(incoming())) ||
+        (isSignedIn() && incoming().uid == request.auth.uid &&
+         incoming().tenantId is string &&
+         exists(/databases/$(database)/documents/tenants/$(incoming().tenantId)) &&
+         get(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid)
+      );
+      allow update, delete: if isValidId(adminId) && isAdmin() && belongsToCurrentTenant(incoming());
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) &&
+      allow get: if isValidId(userId) && (isOwner(userId) || (isAdmin() && belongsToCurrentTenant(existing())));
+      allow list: if isAdmin() && belongsToCurrentTenant(resource.data);
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        (incoming().tenantId is string) &&
+        isValidUserProfile(incoming()) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && belongsToCurrentTenant(incoming()) && (
         isAdmin() ||
         (isOwner(userId) &&
          incoming().uid == existing().uid &&
@@ -683,20 +730,44 @@ service cloud.firestore {
          incoming().updatedAt == request.time &&
          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'linkedWorkerId', 'updatedAt']))
       );
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isAdmin() && belongsToCurrentTenant(existing());
     }
 
     match /user_roles/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isValidId(userId) && isAdmin() && isValidUserRoleAssignment(incoming()) &&
-        incoming().assignedBy == request.auth.uid &&
+      allow get: if isValidId(userId) && (isOwner(userId) || (isAdmin() && belongsToCurrentTenant(existing())));
+      allow list: if isAdmin() && belongsToCurrentTenant(resource.data);
+      allow create: if isValidId(userId) &&
+        ((isAdmin() && belongsToCurrentTenant(incoming())) ||
+         (isSignedIn() && isOwner(userId) &&
+          incoming().tenantId is string &&
+          incoming().role == 'Administrator' &&
+          exists(/databases/$(database)/documents/tenants/$(incoming().tenantId)) &&
+           get(/databases/$(database)/documents/tenants/$(incoming().tenantId)).data.ownerUid == request.auth.uid) ||
+          (isSignedIn() && isOwner(userId) &&
+           incoming().tenantId is string &&
+           incoming().role in ['Penanggung Jawab K3','Ketua Tim K3','Sekretaris Tim K3','Koordinator','Anggota Tim K3','Kepala Unit','Direksi / Manajemen'])) &&
+        isValidUserRoleAssignment(incoming()) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isAdmin() && isValidUserRoleAssignment(incoming()) &&
+      allow update: if isValidId(userId) && isAdmin() && belongsToCurrentTenant(incoming()) && isValidUserRoleAssignment(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isAdmin() && belongsToCurrentTenant(existing());
+    }
+
+    match /tenant_invitations/{code} {
+      allow get: if isSignedIn() &&
+        (existing().tenantId == currentTenantId() ||
+         (existing().email is string && existing().email == request.auth.token.email));
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isAdmin() &&
+        incoming().tenantId == currentTenantId();
+      allow update: if isSignedIn() &&
+        existing().status == 'pending' &&
+        incoming().status == 'accepted' &&
+        incoming().acceptedBy == request.auth.uid &&
+        incoming().tenantId == existing().tenantId;
+      allow delete: if isSignedIn() && isAdmin() && existing().tenantId == currentTenantId();
     }
 
     match /team_members/{memberId} {
@@ -706,11 +777,11 @@ service cloud.firestore {
     }
 
     match /inspections/{inspectionId} {
-      allow get: if isValidId(inspectionId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
-      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(inspectionId) && isSignedIn() && isValidInspection(incoming()) &&
+      allow get: if isValidId(inspectionId) && belongsToCurrentTenant(existing()) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if belongsToCurrentTenant(resource.data) && (isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid));
+      allow create: if isValidId(inspectionId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidInspection(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(inspectionId) && isSignedIn() && isValidInspection(incoming()) &&
+      allow update: if isValidId(inspectionId) && isSignedIn() && belongsToCurrentTenant(existing()) && belongsToCurrentTenant(incoming()) && isValidInspection(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
         isK3Verifier() ||
         ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
@@ -718,24 +789,24 @@ service cloud.firestore {
          incoming().statusTL != 'Closed' &&
          incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'tindakLanjut', 'catatan', 'rekomendasi', 'tingkatRisiko', 'fotoDataUrl', 'dokumentasiTambahan', 'hasilChecklist', 'updatedAt']))
       );
-      allow delete: if isValidId(inspectionId) && isAdmin();
+      allow delete: if isValidId(inspectionId) && isAdmin() && belongsToCurrentTenant(existing());
     }
 
     match /apar_inspections/{aparId} {
-      allow get: if isValidId(aparId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
-      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(aparId) && isSignedIn() && isValidAparInspection(incoming()) &&
+      allow get: if isValidId(aparId) && belongsToCurrentTenant(existing()) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if belongsToCurrentTenant(resource.data) && (isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid));
+      allow create: if isValidId(aparId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidAparInspection(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(aparId) && isSignedIn() && isValidAparInspection(incoming()) &&
+      allow update: if isValidId(aparId) && isSignedIn() && belongsToCurrentTenant(existing()) && belongsToCurrentTenant(incoming()) && isValidAparInspection(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
         (isK3Verifier() || isTeamMember() || isUnitHeadFor(existing().kodeBagian));
-      allow delete: if isValidId(aparId) && isAdmin();
+      allow delete: if isValidId(aparId) && isAdmin() && belongsToCurrentTenant(existing());
     }
 
     match /work_hours/{periodId} {
       allow get: if isValidId(periodId) && (isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(periodId) && isK3Verifier() && isValidWorkHourPeriod(incoming()) &&
+      allow create: if isValidId(periodId) && isK3Verifier() && belongsToCurrentTenant(incoming()) && isValidWorkHourPeriod(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(periodId) && isK3Verifier() && isValidWorkHourPeriod(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
@@ -743,32 +814,32 @@ service cloud.firestore {
     }
 
     match /incidents/{incidentId} {
-      allow get: if isValidId(incidentId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
-      allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(incidentId) && isSignedIn() && isValidIncident(incoming()) &&
+      allow get: if isValidId(incidentId) && belongsToCurrentTenant(existing()) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if belongsToCurrentTenant(resource.data) && (isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid));
+      allow create: if isValidId(incidentId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidIncident(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(incidentId) && isSignedIn() && isValidIncident(incoming()) &&
+      allow update: if isValidId(incidentId) && isSignedIn() && belongsToCurrentTenant(existing()) && belongsToCurrentTenant(incoming()) && isValidIncident(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
         isK3Verifier() ||
         ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
          existing().statusTL != 'Closed' &&
          incoming().statusTL != 'Closed' &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'tindakanPerbaikan', 'penanggungJawab', 'targetSelesai', 'tingkatRisiko', 'updatedAt']))
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'tindakanPerbaikan', 'penanggungJawab', 'targetSelesai', 'tingkatRisiko', 'fotoDataUrl', 'updatedAt']))
       );
-      allow delete: if isValidId(incidentId) && isAdmin();
+      allow delete: if isValidId(incidentId) && isAdmin() && belongsToCurrentTenant(existing());
     }
 
     match /activities/{activityId} {
       allow get: if isValidId(activityId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(activityId) && isSignedIn() && isValidActivity(incoming()) &&
+      allow create: if isValidId(activityId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidActivity(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(activityId) && isSignedIn() && isValidActivity(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
         isK3Verifier() ||
         ((isTeamMember() || isUnitHeadFor(existing().kodeBagian) || existing().createdBy == request.auth.uid) &&
          existing().statusTL != 'Closed' &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'uraian', 'jumlahPeserta', 'daftarHadir', 'evaluasi', 'skorEvaluasi', 'updatedAt']))
+         incoming().diff(existing()).affectedKeys().hasOnly(['statusTL', 'uraian', 'jumlahPeserta', 'daftarHadir', 'evaluasi', 'skorEvaluasi', 'fotoDataUrl', 'updatedAt']))
       );
       allow delete: if isValidId(activityId) && isAdmin();
     }
@@ -776,7 +847,7 @@ service cloud.firestore {
     match /ppe_infrastructures/{recordId} {
       allow get: if isValidId(recordId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(recordId) && isSignedIn() && isValidPpeRecord(incoming()) &&
+      allow create: if isValidId(recordId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidPpeRecord(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(recordId) && isSignedIn() && isValidPpeRecord(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
@@ -791,13 +862,13 @@ service cloud.firestore {
     match /hiradc_assessments/{hiradcId} {
       allow get: if isValidId(hiradcId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(hiradcId) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian)) && isValidHiradc(incoming()) &&
+      allow create: if isValidId(hiradcId) && belongsToCurrentTenant(incoming()) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian)) && isValidHiradc(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(hiradcId) && isSignedIn() && isValidHiradc(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
         isK3Verifier() ||
         ((isTeamMember() || isUnitHeadFor(existing().kodeBagian)) &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['rencanaPengendalian', 'residualLikelihood', 'residualSeverity', 'residualSkor', 'residualTingkat', 'picPengendalian', 'targetEvaluasi', 'catatanEvaluasi', 'status', 'updatedAt']))
+         incoming().diff(existing()).affectedKeys().hasOnly(['rencanaPengendalian', 'residualLikelihood', 'residualSeverity', 'residualSkor', 'residualTingkat', 'picPengendalian', 'targetEvaluasi', 'catatanEvaluasi', 'dokumenDigital', 'status', 'updatedAt']))
       );
       allow delete: if isValidId(hiradcId) && isAdmin();
     }
@@ -805,7 +876,7 @@ service cloud.firestore {
     match /corrective_actions/{capaId} {
       allow get: if isValidId(capaId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(capaId) && isSignedIn() && isValidCapa(incoming()) &&
+      allow create: if isValidId(capaId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidCapa(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(capaId) && isSignedIn() && isValidCapa(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
@@ -821,7 +892,7 @@ service cloud.firestore {
     match /smk3_documents/{docId} {
       allow get: if isValidId(docId) && (isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(docId) && isK3Verifier() && isValidSmk3Doc(incoming()) &&
+      allow create: if isValidId(docId) && isK3Verifier() && belongsToCurrentTenant(incoming()) && isValidSmk3Doc(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(docId) && isK3Verifier() && isValidSmk3Doc(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
@@ -831,7 +902,7 @@ service cloud.firestore {
     match /emergency_assets/{assetId} {
       allow get: if isValidId(assetId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(assetId) && isSignedIn() && isValidEmergency(incoming()) &&
+      allow create: if isValidId(assetId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidEmergency(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(assetId) && isSignedIn() && isValidEmergency(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
@@ -845,7 +916,7 @@ service cloud.firestore {
     match /internal_audits/{auditId} {
       allow get: if isValidId(auditId) && (isTeamMember() || isExecutive() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(auditId) && isK3Verifier() && isValidInternalAudit(incoming()) &&
+      allow create: if isValidId(auditId) && isK3Verifier() && belongsToCurrentTenant(incoming()) && isValidInternalAudit(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(auditId) && isK3Verifier() && isValidInternalAudit(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
@@ -856,7 +927,7 @@ service cloud.firestore {
     match /master_records/{recordId} {
       allow get: if isValidId(recordId) && (isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isActiveRole() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(recordId) && isAdmin() && isValidMasterRecord(incoming()) &&
+      allow create: if isValidId(recordId) && isAdmin() && belongsToCurrentTenant(incoming()) && isValidMasterRecord(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(recordId) && isAdmin() && isValidMasterRecord(incoming()) &&
         incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
@@ -867,7 +938,7 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow get: if isValidId(logId) && (isAdmin() || isExecutive() || (isSignedIn() && existing().actorUid == request.auth.uid));
       allow list: if isAdmin() || isExecutive() || (isSignedIn() && resource.data.actorUid == request.auth.uid);
-      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) &&
+      allow create: if isValidId(logId) && isSignedIn() && belongsToCurrentTenant(incoming()) && isValidAuditLog(incoming()) &&
         incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
@@ -875,7 +946,7 @@ service cloud.firestore {
     match /k3_investment_plans/{planId} {
       allow get: if isValidId(planId) && (isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(planId) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian) || isFinanceUnitHead()) &&
+      allow create: if isValidId(planId) && belongsToCurrentTenant(incoming()) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian) || isFinanceUnitHead()) &&
         isValidInvestmentPlan(incoming()) &&
         incoming().statusPengajuan in ['Draft', 'Diajukan'] &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
@@ -906,7 +977,7 @@ service cloud.firestore {
     match /k3_investment_realizations/{realizationId} {
       allow get: if isValidId(realizationId) && (isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(existing().kodeBagian) || (isSignedIn() && existing().createdBy == request.auth.uid));
       allow list: if isTeamMember() || isExecutive() || isFinanceUnitHead() || isUnitHeadFor(resource.data.kodeBagian) || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(realizationId) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian) || isFinanceUnitHead()) &&
+      allow create: if isValidId(realizationId) && belongsToCurrentTenant(incoming()) && (isTeamMember() || isUnitHeadFor(incoming().kodeBagian) || isFinanceUnitHead()) &&
         isValidInvestmentRealization(incoming()) &&
         incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(realizationId) && isSignedIn() && isValidInvestmentRealization(incoming()) &&

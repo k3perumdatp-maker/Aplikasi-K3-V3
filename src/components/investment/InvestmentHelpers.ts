@@ -38,8 +38,8 @@ export const INVESTMENT_SUBMENUS: InvestmentSubmenuMeta[] = [
   {
     id: 'ibpr',
     label: 'Rencana Investasi dari IBPR',
-    shortLabel: 'Dari IBPR / HIRADC',
-    description: 'Konversi pengendalian risiko HIRADC/IBPR yang membutuhkan anggaran menjadi usulan investasi.',
+    shortLabel: 'Dari IBPR',
+    description: 'Konversi pengendalian risiko IBPR yang membutuhkan anggaran menjadi usulan investasi.',
   },
   {
     id: 'monitoring',
@@ -62,7 +62,7 @@ export const INVESTMENT_SUBMENUS: InvestmentSubmenuMeta[] = [
 ];
 
 export const INVESTMENT_SOURCE_NEEDS: InvestmentSourceNeed[] = [
-  'IBPR/HIRADC',
+  'IBPR',
   'Hasil inspeksi K3',
   'Hasil audit K3',
   'Kecelakaan kerja',

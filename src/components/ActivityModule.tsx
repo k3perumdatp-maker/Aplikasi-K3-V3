@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Camera,
@@ -38,6 +39,7 @@ interface ActivityModuleProps {
       daftarHadir?: string;
       evaluasi?: string;
       skorEvaluasi?: number;
+      fotoDataUrl?: string;
     }
   ) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -136,7 +138,7 @@ export function ActivityModule({
       const yyyymm = tanggal.slice(0, 7).replace('-', '');
       const seq = String(activities.length + 1).padStart(3, '0');
       await onCreate({
-        nomorLaporan: `KEG-PTP-${yyyymm}-${seq}`,
+        nomorLaporan: `KEG-DEM-${yyyymm}-${seq}`,
         tanggal,
         periodeBulan,
         jenisKegiatan,
@@ -205,7 +207,7 @@ export function ActivityModule({
       exportSingleModulePdf(
         'Induksi_Pelatihan_Kegiatan_K3.pdf',
         'Laporan Safety Induction, Pelatihan & Kegiatan K3',
-        'Perumda Air Minum Tirta Patriot',
+        APP_CONFIG.appName,
         headers,
         rows
       );
@@ -469,7 +471,12 @@ export function ActivityModule({
                 />
               </label>
               {fotoDataUrl && (
-                <img src={fotoDataUrl} alt="Dokumentasi kegiatan" className="h-12 rounded border border-slate-200" />
+                <div className="relative">
+                  <img src={fotoDataUrl} alt="Dokumentasi kegiatan" className="h-12 rounded border border-slate-200" />
+                  <button type="button" onClick={() => setFotoDataUrl('')} className="absolute -right-2 -top-2 rounded-full bg-red-600 p-1 text-white" title="Hapus foto">
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               )}
             </div>
             <div className="flex gap-2">
@@ -615,11 +622,41 @@ export function ActivityModule({
               </button>
             </div>
             {editItem.fotoDataUrl && (
-              <img
-                src={editItem.fotoDataUrl}
-                alt="Dokumentasi kegiatan K3"
-                className="w-full max-h-48 object-contain rounded border border-slate-200"
-              />
+              <div className="relative">
+                <img
+                  src={editItem.fotoDataUrl}
+                  alt="Dokumentasi kegiatan K3"
+                  className="w-full max-h-48 object-contain rounded border border-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => setEditItem({ ...editItem, fotoDataUrl: undefined })}
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] text-white"
+                >
+                  <Trash2 className="h-3 w-3" /> Hapus Foto
+                </button>
+              </div>
+            )}
+            {canEdit && (
+              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-700 cursor-pointer">
+                <Camera className="h-4 w-4 text-[#0B3A53]" />
+                <span>{editItem.fotoDataUrl ? 'Ganti Foto Dokumentasi' : 'Unggah Foto Dokumentasi'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const dataUrl = await compressImageToDataUrl(file);
+                      setEditItem({ ...editItem, fotoDataUrl: dataUrl });
+                    } finally {
+                      e.target.value = '';
+                    }
+                  }}
+                  className="hidden"
+                />
+              </label>
             )}
             <div className="grid grid-cols-3 gap-3">
               <label className="space-y-1 block">
@@ -712,6 +749,7 @@ export function ActivityModule({
                         daftarHadir: editItem.daftarHadir,
                         evaluasi: editItem.evaluasi,
                         skorEvaluasi: editItem.skorEvaluasi,
+                        fotoDataUrl: editItem.fotoDataUrl,
                       });
                       setEditItem(null);
                     } finally {

@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
+import { APP_CONFIG } from '../config/appConfig';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
-import { TIRTA_PATRIOT_LOGO } from '../data/legacyTirtaPatriotData';
 import { resolvePeriodeBulan, resolvePeriodeYearMonth } from '../data/masterDataSeed';
 import type {
   ActivityReport,
@@ -17,6 +17,12 @@ import type {
   PpeInfrastructureRecord,
   WorkHourPeriod,
 } from '../types/k3';
+
+function getLogoFormat(url: string): 'PNG' | 'JPEG' | 'WEBP' {
+  if (url.includes('data:image/png') || url.toLowerCase().endsWith('.png')) return 'PNG';
+  if (url.includes('data:image/jpeg') || url.toLowerCase().endsWith('.jpg') || url.toLowerCase().endsWith('.jpeg')) return 'JPEG';
+  return 'WEBP';
+}
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -48,9 +54,9 @@ export function computeK3PerformanceStats(params: {
   incidents: IncidentReport[];
   inspections: InspectionReport[];
   activities: ActivityReport[];
-  ppeRecords: PpeInfrastructureRecord[];
+  investmentRealizations: InvestmentRealization[];
 }) {
-  const { month, year, workHours, incidents, inspections, activities, ppeRecords } = params;
+  const { month, year, workHours, incidents, inspections, activities, investmentRealizations } = params;
   const jamYear = workHours.filter((r) => Number(r.tahun) === year);
 
   const workersAt = (n: number) =>
@@ -93,9 +99,18 @@ export function computeK3PerformanceStats(params: {
     sr: hours > 0 ? (lost * 1_000_000) / hours : 0,
     insp: inspections.filter((r) => inPeriod(r.tanggal)).length,
     keg: activities.filter((r) => inPeriod(r.tanggal)).length,
-    apd: ppeRecords
-      .filter((r) => inPeriod(r.tanggal))
-      .reduce((a, r) => a + (Number(r.jumlahBaik) || 0), 0),
+    apd: investmentRealizations
+      .filter(
+        (r) =>
+          r.statusTransaksi !== 'Draft' &&
+          ['Pengadaan APD', 'Rambu K3 & Infrastruktur Evakuasi'].includes(r.kategoriInvestasi) &&
+          inPeriod(r.tanggalTransaksi)
+      )
+      .reduce(
+        (total, r) =>
+          total + r.rincianBarang.reduce((itemsTotal, item) => itemsTotal + (Number(item.jumlah) || 0), 0),
+        0
+      ),
   };
 }
 
@@ -310,16 +325,16 @@ export function exportSingleModulePdf(
   landscape = true
 ) {
   const doc = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
-  if (TIRTA_PATRIOT_LOGO) {
+  if (APP_CONFIG.defaultLogoUrl) {
     try {
-      doc.addImage(TIRTA_PATRIOT_LOGO, 'JPEG', 14, 10, 14, 18);
+      doc.addImage(APP_CONFIG.defaultLogoUrl, getLogoFormat(APP_CONFIG.defaultLogoUrl), 14, 10, 14, 18);
     } catch {
       // Ignore logo decode issues
     }
   }
   doc.setFontSize(13);
   doc.setTextColor(11, 58, 83);
-  doc.text('PERUMDA AIR MINUM TIRTA PATRIOT — TIM K3', 32, 16);
+  doc.text(`${APP_CONFIG.defaultCompanyName.toUpperCase()} — TIM K3`, 32, 16);
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(reportTitle, 32, 22);
@@ -342,7 +357,7 @@ export function exportSingleModulePdf(
 export function exportOfficialMonthlyExcel(report: OfficialMonthlyK3Report) {
   const wb = XLSX.utils.book_new();
   const aoa: (string | number)[][] = [
-    ['PERUMDA AIR MINUM TIRTA PATRIOT — SISTEM MANAJEMEN K3'],
+    [`${APP_CONFIG.defaultCompanyName.toUpperCase()} — SISTEM MANAJEMEN K3`],
     [report.title],
     [report.periodLabel],
     [],
@@ -353,8 +368,8 @@ export function exportOfficialMonthlyExcel(report: OfficialMonthlyK3Report) {
     for (const r of sec.rows) aoa.push(r);
     aoa.push([]);
   }
-  aoa.push(['Disetujui oleh,', '', '', 'Bekasi, ' + new Date().toLocaleDateString('id-ID')]);
-  aoa.push(['Ketua Tim K3 — Raditya Dwi Saputra, S.P']);
+  aoa.push(['Disetujui oleh,', '', '', 'Kota Contoh, ' + new Date().toLocaleDateString('id-ID')]);
+  aoa.push(['Ketua Tim K3 — Ahmad Rizki, S.K3']);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [{ wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 18 }];
@@ -364,16 +379,16 @@ export function exportOfficialMonthlyExcel(report: OfficialMonthlyK3Report) {
 
 export function exportOfficialMonthlyPdf(report: OfficialMonthlyK3Report) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  if (TIRTA_PATRIOT_LOGO) {
+  if (APP_CONFIG.defaultLogoUrl) {
     try {
-      doc.addImage(TIRTA_PATRIOT_LOGO, 'JPEG', 14, 10, 14, 18);
+      doc.addImage(APP_CONFIG.defaultLogoUrl, getLogoFormat(APP_CONFIG.defaultLogoUrl), 14, 10, 14, 18);
     } catch {
       // Ignore logo decode issues
     }
   }
   doc.setFontSize(12);
   doc.setTextColor(11, 58, 83);
-  doc.text('PERUMDA AIR MINUM TIRTA PATRIOT', 32, 15);
+  doc.text(APP_CONFIG.defaultCompanyName.toUpperCase(), 32, 15);
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(report.title, 32, 21);
@@ -403,6 +418,76 @@ export function exportOfficialMonthlyPdf(report: OfficialMonthlyK3Report) {
     y = lastY + 7;
   }
 
+  if (report.monthlyAccidents.length > 0) {
+    if (y > 182) {
+      doc.addPage();
+      y = 18;
+    }
+
+    doc.setFontSize(10);
+    doc.setTextColor(11, 58, 83);
+    doc.text('Grafik Kecelakaan Kerja per Bulan', 14, y);
+
+    const series = [
+      { key: 'ringan' as const, label: 'Ringan', color: [15, 118, 110] as const },
+      { key: 'serius' as const, label: 'Serius', color: [217, 119, 6] as const },
+      { key: 'fatal' as const, label: 'Fatal', color: [220, 38, 38] as const },
+    ];
+    let legendX = 14;
+    doc.setFontSize(7);
+    series.forEach((item) => {
+      doc.setFillColor(item.color[0], item.color[1], item.color[2]);
+      doc.rect(legendX, y + 5, 3, 3, 'F');
+      doc.setTextColor(71, 85, 105);
+      doc.text(item.label, legendX + 5, y + 7.5);
+      legendX += 25;
+    });
+
+    const chartLeft = 20;
+    const chartWidth = 170;
+    const chartTop = y + 13;
+    const chartHeight = 38;
+    const chartBottom = chartTop + chartHeight;
+    const maxTotal = Math.max(
+      1,
+      ...report.monthlyAccidents.map((month) => month.ringan + month.serius + month.fatal)
+    );
+    [0, 1, 2, 3].forEach((line) => {
+      const lineY = chartBottom - (line * chartHeight) / 3;
+      doc.setDrawColor(226, 232, 240);
+      doc.line(chartLeft, lineY, chartLeft + chartWidth, lineY);
+    });
+
+    const groupWidth = chartWidth / report.monthlyAccidents.length;
+    const barWidth = Math.min(8, groupWidth * 0.46);
+    report.monthlyAccidents.forEach((month, monthIndex) => {
+      const x = chartLeft + monthIndex * groupWidth + (groupWidth - barWidth) / 2;
+      let segmentBottom = chartBottom;
+      let total = 0;
+      series.forEach((item) => {
+        const value = month[item.key];
+        total += value;
+        const segmentHeight = (value / maxTotal) * chartHeight;
+        if (segmentHeight > 0) {
+          doc.setFillColor(item.color[0], item.color[1], item.color[2]);
+          doc.rect(x, segmentBottom - segmentHeight, barWidth, segmentHeight, 'F');
+        }
+        segmentBottom -= segmentHeight;
+      });
+      doc.setFontSize(6);
+      doc.setTextColor(71, 85, 105);
+      doc.text(month.bulan.slice(0, 3), x + barWidth / 2, chartBottom + 5, { align: 'center' });
+      if (total > 0) {
+        doc.setFontSize(6);
+        doc.setTextColor(15, 23, 42);
+        doc.text(String(total), x + barWidth / 2, chartBottom - (total / maxTotal) * chartHeight - 1, {
+          align: 'center',
+        });
+      }
+    });
+    y = chartBottom + 13;
+  }
+
   if (y > 255) {
     doc.addPage();
     y = 20;
@@ -410,7 +495,7 @@ export function exportOfficialMonthlyPdf(report: OfficialMonthlyK3Report) {
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
   doc.text('Disetujui oleh,', 14, y + 4);
-  doc.text('Raditya Dwi Saputra, S.P', 14, y + 20);
+  doc.text('Ahmad Rizki, S.K3', 14, y + 20);
   doc.text('Ketua Tim K3 / Ahli K3 Umum', 14, y + 25);
 
   doc.save(`Laporan_Bulanan_K3_${MONTH_NAMES[report.month - 1]}_${report.year}.pdf`);
@@ -476,7 +561,7 @@ export function exportFullLegacyWorkbookExcel(bundle: {
     bundle.emergencyRecords.map((r) => [r.kodeAset, r.tipe, r.nama, r.kelompok || '-', r.jenisApar || '-', r.ukuran || '-', r.namaArea, r.kondisi])
   );
   addSheet(
-    'HIRADC_IBPR',
+    'IBPR',
     ['Nomor_Dokumen', 'Tanggal', 'Bagian', 'Area', 'Aktivitas', 'Sumber_Bahaya', 'L', 'S', 'Skor', 'Tingkat', 'Hierarki', 'Pengendalian', 'Residual_Skor', 'PIC', 'Status'],
     bundle.hiradcAssessments.map((r) => [r.nomorDokumen, r.tanggal, r.namaBagian, r.namaArea, r.aktivitasPekerjaan, r.sumberBahaya, r.likelihood, r.severity, r.skorRisiko, r.tingkatRisiko, r.hierarkiPengendalian, r.rencanaPengendalian, r.residualSkor, r.picPengendalian, r.status])
   );
@@ -486,7 +571,7 @@ export function exportFullLegacyWorkbookExcel(bundle: {
     bundle.internalAudits.map((r) => [r.nomorAudit, r.standar, r.tanggal, r.namaBagian, r.auditor, r.auditee, r.skorKepatuhan, r.jumlahSesuai, r.jumlahMinor, r.jumlahMajor, r.statusAudit])
   );
 
-  XLSX.writeFile(wb, `Database_K3_Tirta_Patriot_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.writeFile(wb, `Database_K3_Template_K3_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 export async function parseK3ExcelWorkbook(file: File): Promise<{
@@ -494,7 +579,8 @@ export async function parseK3ExcelWorkbook(file: File): Promise<{
   rawRows: Record<string, Record<string, unknown>[]>;
 }> {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  const isCsv = /\.csv$/i.test(file.name);
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true, ...(isCsv ? { FS: ';', raw: true } : {}) });
   const targetSheets = [
     'DB_INSPEKSI',
     'DB_INSPEKSI_APAR',
@@ -508,6 +594,29 @@ export async function parseK3ExcelWorkbook(file: File): Promise<{
 
   const summary: Record<string, number> = {};
   const rawRows: Record<string, Record<string, unknown>[]> = {};
+
+  if (isCsv) {
+    const sheetName = wb.SheetNames[0];
+    const worksheet = sheetName ? wb.Sheets[sheetName] : undefined;
+    if (!worksheet) throw new Error('Sheet CSV tidak ditemukan.');
+    const table = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+    const headerRow = table.findIndex((row) => row.some((cell) => String(cell || '').trim() === 'ID_Kejadian'));
+    if (headerRow < 0) throw new Error('CSV tidak memiliki kolom ID_Kejadian.');
+
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: '', range: headerRow });
+    const normalized = rows
+      .filter((row) => Object.values(row).some((value) => String(value || '').trim() !== ''))
+      .map((row) => {
+        const next: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(row)) {
+          next[key.trim()] = typeof value === 'string' ? value.trim() : value;
+        }
+        return next;
+      });
+    rawRows.DB_KEJADIAN = normalized;
+    summary.DB_KEJADIAN = normalized.length;
+    return { summary, rawRows };
+  }
 
   for (const name of targetSheets) {
     const ws = wb.Sheets[name];
@@ -556,16 +665,16 @@ export function exportInvestmentRealizationPdf(
   linkedPlan?: InvestmentPlan | null
 ) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  if (TIRTA_PATRIOT_LOGO) {
+  if (APP_CONFIG.defaultLogoUrl) {
     try {
-      doc.addImage(TIRTA_PATRIOT_LOGO, 'JPEG', 14, 10, 14, 18);
+      doc.addImage(APP_CONFIG.defaultLogoUrl, getLogoFormat(APP_CONFIG.defaultLogoUrl), 14, 10, 14, 18);
     } catch {
       // Ignore logo decode issues
     }
   }
   doc.setFontSize(12);
   doc.setTextColor(11, 58, 83);
-  doc.text('PERUMDA AIR MINUM TIRTA PATRIOT', 32, 15);
+  doc.text(APP_CONFIG.defaultCompanyName.toUpperCase(), 32, 15);
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(`BUKTI REALISASI INVESTASI K3 — ${real.nomorTransaksi}`, 32, 21);
@@ -659,7 +768,7 @@ export function exportInvestmentRealizationPdf(
   doc.text('Disiapkan oleh Penanggung Jawab,', 14, Math.min(276, yEnd + 20));
   doc.text(real.penanggungJawab, 14, Math.min(289, yEnd + 33));
   doc.text('Mengetahui Ketua Tim K3,', 125, Math.min(276, yEnd + 20));
-  doc.text('Raditya Dwi Saputra, S.P', 125, Math.min(289, yEnd + 33));
+  doc.text('Ahmad Rizki, S.K3', 125, Math.min(289, yEnd + 33));
 
   doc.save(`Realisasi_Investasi_K3_${real.nomorTransaksi}.pdf`);
 }
@@ -669,16 +778,16 @@ export function exportInvestmentPlanPdf(
   realizations: InvestmentRealization[]
 ) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  if (TIRTA_PATRIOT_LOGO) {
+  if (APP_CONFIG.defaultLogoUrl) {
     try {
-      doc.addImage(TIRTA_PATRIOT_LOGO, 'JPEG', 14, 10, 14, 18);
+      doc.addImage(APP_CONFIG.defaultLogoUrl, getLogoFormat(APP_CONFIG.defaultLogoUrl), 14, 10, 14, 18);
     } catch {
       // Ignore logo decode issues
     }
   }
   doc.setFontSize(12);
   doc.setTextColor(11, 58, 83);
-  doc.text('PERUMDA AIR MINUM TIRTA PATRIOT', 32, 15);
+  doc.text(APP_CONFIG.defaultCompanyName.toUpperCase(), 32, 15);
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(`USULAN RENCANA INVESTASI K3 — ${plan.nomorUsulan}`, 32, 21);
@@ -868,7 +977,7 @@ export function exportInvestmentReportExcel(
         'Aktivitas Pekerjaan',
         'Sumber Bahaya',
         'Tingkat Risiko Awal',
-        'Pengendalian Tambahan (HIRADC)',
+        'Pengendalian Tambahan (IBPR)',
         'Status IBPR',
         'No Usulan Investasi Terkait',
         'Status Usulan',
@@ -975,7 +1084,7 @@ export function exportInvestmentReportPdf(
     exportSingleModulePdf(
       `Laporan_Realisasi_Investasi_K3_${yearFilter || 'Semua'}.pdf`,
       'Laporan Realisasi Investasi K3',
-      `Perumda Air Minum Tirta Patriot • ${yearNote}`,
+      `${APP_CONFIG.defaultCompanyName} • ${yearNote}`,
       ['No Transaksi', 'Tanggal', 'Unit Kerja', 'Program Investasi', 'Kategori', 'Total Biaya', 'Dibayar', 'Pembayaran', 'BAST', 'Status'],
       filteredReals.map((r) => [
         r.nomorTransaksi,
@@ -997,7 +1106,7 @@ export function exportInvestmentReportPdf(
     exportSingleModulePdf(
       `Laporan_Rencana_Investasi_K3_${yearFilter || 'Semua'}.pdf`,
       'Laporan Rencana Investasi K3',
-      `Perumda Air Minum Tirta Patriot • ${yearNote}`,
+      `${APP_CONFIG.defaultCompanyName} • ${yearNote}`,
       ['No Usulan', 'Tahun', 'Unit Pengusul', 'Program Investasi', 'Sumber / IBPR', 'Prioritas', 'Estimasi Biaya', 'Disetujui', 'Status'],
       filteredPlans.map((p) => [
         p.nomorUsulan,
@@ -1018,7 +1127,7 @@ export function exportInvestmentReportPdf(
     exportSingleModulePdf(
       `Matriks_Ketertelusuran_IBPR_Investasi_${yearFilter || 'Semua'}.pdf`,
       'Matriks Ketertelusuran IBPR -> Rencana -> Realisasi Investasi K3',
-      `Perumda Air Minum Tirta Patriot • ${yearNote}`,
+      `${APP_CONFIG.defaultCompanyName} • ${yearNote}`,
       ['Nomor IBPR', 'Unit Kerja', 'Sumber Bahaya', 'Risiko Awal', 'No Usulan Terkait', 'Status Usulan', 'Anggaran Disetujui', 'Realisasi Aktual'],
       hiradc.map((h) => {
         const linkedPlans = plans.filter((p) => p.hiradcIds.includes(h.id));
@@ -1062,7 +1171,7 @@ export function exportInvestmentReportPdf(
   exportSingleModulePdf(
     `Rekap_Anggaran_Investasi_K3_Per_Unit_${yearFilter || 'Semua'}.pdf`,
     'Rekapitulasi Anggaran & Realisasi Investasi K3 per Unit Kerja',
-    `Perumda Air Minum Tirta Patriot • ${yearNote}`,
+    `${APP_CONFIG.defaultCompanyName} • ${yearNote}`,
     ['Unit Kerja / Bagian', 'Usulan Rencana', 'Anggaran Disetujui', 'Komitmen PO/SPK', 'Pembayaran Aktual', 'Sisa Anggaran'],
     Array.from(unitMap.entries()).map(([unit, v]) => [
       unit,
@@ -1228,16 +1337,16 @@ export function exportInternalAuditDetailPdf(
   normalizedChecklist: InternalAuditRecord['checklistAudit']
 ) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  if (TIRTA_PATRIOT_LOGO) {
+  if (APP_CONFIG.defaultLogoUrl) {
     try {
-      doc.addImage(TIRTA_PATRIOT_LOGO, 'JPEG', 14, 10, 14, 18);
+      doc.addImage(APP_CONFIG.defaultLogoUrl, getLogoFormat(APP_CONFIG.defaultLogoUrl), 14, 10, 14, 18);
     } catch {
       // Ignore logo decode issues
     }
   }
   doc.setFontSize(12);
   doc.setTextColor(11, 58, 83);
-  doc.text('PERUMDA AIR MINUM TIRTA PATRIOT — LAPORAN HASIL AUDIT INTERNAL SMK3', 32, 15);
+  doc.text(`${APP_CONFIG.defaultCompanyName.toUpperCase()} — LAPORAN HASIL AUDIT INTERNAL SMK3`, 32, 15);
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(`${audit.nomorAudit} • Acuan: ${audit.standar}`, 32, 21);

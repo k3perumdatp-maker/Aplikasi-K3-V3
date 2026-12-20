@@ -1,4 +1,12 @@
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
 import {
   AlertCircle,
   AlertTriangle,
@@ -12,19 +20,23 @@ import {
   FileSpreadsheet,
   HardHat,
   ListChecks,
-  LogIn,
   LogOut,
   Menu,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Siren,
+  Settings,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { APP_CONFIG } from './config/appConfig';
 import { ActivityModule } from './components/ActivityModule';
+import { AppSettingsModule } from './components/AppSettingsModule';
+import { AuthScreen } from './components/AuthScreen';
+import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { AuditInternalModule } from './components/AuditInternalModule';
 import { CapaModule } from './components/CapaModule';
 import { DashboardView } from './components/DashboardView';
@@ -44,19 +56,19 @@ import {
   buildLegacySeedBundle,
   normalizeArea,
   normalizeBagian,
-  TIRTA_PATRIOT_LOGO,
 } from './data/legacyTirtaPatriotData';
 import {
   DEFAULT_MASTER_DATA,
   mergeMasterData,
   resolvePeriodeBulan,
 } from './data/masterDataSeed';
-import { auth, googleProvider, testConnection } from './firebase';
+import { auth, isBootstrapAdminEmail, testConnection } from './firebase';
 import {
   createCloudActivity,
   createCloudAparInspectionsBatch,
   createCloudCapa,
   createCloudEmergency,
+  createCloudEmergencyBatch,
   createCloudHiradc,
   createCloudIncident,
   createCloudInspection,
@@ -69,8 +81,13 @@ import {
   deleteCloudDocument,
   fetchAllCloudData,
   fetchUserRoles,
+  ensurePublicUserProfile,
+  updateCloudMasterRecord,
   removeUserRole,
+  acceptTenantInvitation,
+  createTenantInvitation,
   resolveUserRoleAccess,
+  registerNewTenant,
   seedAllLegacyDataToCloud,
   updateCloudActivity,
   updateCloudAparInspection,
@@ -110,6 +127,7 @@ import type {
   StatusTL,
   UserRoleAssignment,
   WorkHourPeriod,
+  UserRoleName,
 } from './types/k3';
 
 const LOCAL_STORAGE_KEY = 'k3_tirta_patriot_v2';
@@ -151,50 +169,8 @@ function createInitialLocalStore(): LocalStoreState {
     investmentPlans: seed.investmentPlans,
     investmentRealizations: seed.investmentRealizations,
     customMaster: [],
-    roles: [
-      {
-        uid: 'demo-admin',
-        email: 'k3perumdatp@gmail.com',
-        nama: 'Raditya Dwi Saputra, S.P',
-        jabatan: 'Ketua Tim K3 / Ahli K3 Umum',
-        role: 'Ketua Tim K3',
-        unitKode: 'ALL',
-        active: true,
-        assignedBy: 'system',
-      },
-      {
-        uid: 'demo-sekretaris',
-        email: 'erix.k3@tirtapatriot.co.id',
-        nama: 'Erix Trihartanto, SH.',
-        jabatan: 'Sekretaris Tim K3',
-        role: 'Sekretaris Tim K3',
-        unitKode: 'ALL',
-        active: true,
-        assignedBy: 'system',
-      },
-      {
-        uid: 'demo-produksi',
-        email: 'kepala.produksi@tirtapatriot.co.id',
-        nama: 'Kepala Bagian Produksi',
-        jabatan: 'Kepala Unit IPA/WTP',
-        role: 'Kepala Unit',
-        unitKode: 'BG-07',
-        active: true,
-        assignedBy: 'system',
-      },
-    ],
-    auditLogs: [
-      {
-        id: 'LOG-INIT-1',
-        actorUid: 'system',
-        actorName: 'Sistem SMK3',
-        actorRole: 'Administrator',
-        action: 'SEED_DATA',
-        module: 'Sistem',
-        targetId: 'LEGACY_433',
-        summary: 'Memuat 433+ data historis K3 Perumda Air Minum Tirta Patriot.',
-      },
-    ],
+    roles: [],
+    auditLogs: [],
   };
 }
 
@@ -248,6 +224,30 @@ function makeLocalId(prefix: string): string {
 
 function formatActionError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('auth/email-already-in-use')) {
+    return 'Email tersebut sudah digunakan oleh akun lain.';
+  }
+  if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password') || msg.includes('auth/user-not-found')) {
+    return 'Email atau password tidak sesuai.';
+  }
+  if (msg.includes('auth/invalid-email')) {
+    return 'Format email tidak valid.';
+  }
+  if (msg.includes('auth/weak-password')) {
+    return 'Password terlalu lemah. Gunakan minimal 8 karakter dengan kombinasi huruf dan angka.';
+  }
+  if (msg.includes('auth/too-many-requests')) {
+    return 'Terjadi terlalu banyak percobaan. Tunggu beberapa saat sebelum mencoba lagi.';
+  }
+  if (msg.includes('auth/network-request-failed')) {
+    return 'Tidak dapat terhubung ke Firebase. Periksa koneksi internet Anda.';
+  }
+  if (msg.includes('auth/operation-not-allowed')) {
+    return 'Login Email/Password dinonaktifkan di Firebase Authentication. Aktifkan provider Email/Password pada Firebase Console.';
+  }
+  if (msg.includes('auth/unauthorized-domain')) {
+    return 'Domain aplikasi belum ditambahkan sebagai Authorized Domain di Firebase Authentication.';
+  }
   if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
     return 'Akses ditolak oleh aturan keamanan Firestore. Pastikan peran Anda memiliki izin untuk tindakan ini.';
   }
@@ -269,7 +269,6 @@ function convertExcelRowsToBundle(
   rawRows: Record<string, Record<string, unknown>[]>,
   actorUid: string
 ): ReturnType<typeof buildLegacySeedBundle> {
-  const fallback = buildLegacySeedBundle(actorUid);
   const str = (r: Record<string, unknown>, ...keys: string[]) => {
     for (const k of keys) {
       if (r[k] !== undefined && r[k] !== null && String(r[k]).trim() !== '') {
@@ -282,7 +281,14 @@ function convertExcelRowsToBundle(
     const v = Number(str(r, ...keys));
     return Number.isFinite(v) ? v : 0;
   };
-  const isoDate = (raw: string) => (/^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : '2026-01-01');
+  const isoDate = (raw: string) => {
+    const value = raw.trim();
+    const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+    const dmy = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    return '2026-01-01';
+  };
   const normStatus = (s: string): StatusTL =>
     s === 'Closed' || s === 'In Progress' || s === 'Overdue' || s === 'Open' ? s : 'Open';
 
@@ -299,7 +305,7 @@ function convertExcelRowsToBundle(
           nomorLaporan: str(r, 'No_Laporan', 'Nomor_Laporan') || `INSP-IMP-${i + 1}`,
           tanggal: tgl,
           periodeBulan: resolvePeriodeBulan(tgl),
-          kodeForm: 'FORM-PTP-K3-007.1',
+          kodeForm: 'FORM-DEM-K3-007.1',
           jenisInspeksi: str(r, 'Jenis_Inspeksi') || 'Inspeksi K3',
           kodeBagian: bag.kodeBagian,
           namaBagian: bag.namaBagian,
@@ -321,7 +327,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.inspections;
+    : [];
 
   const aparInspections: AparInspectionRecord[] = (rawRows.DB_INSPEKSI_APAR || []).length
     ? (rawRows.DB_INSPEKSI_APAR || []).map((r, i) => {
@@ -357,7 +363,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.aparInspections;
+    : [];
 
   const incidents: IncidentReport[] = (rawRows.DB_KEJADIAN || []).length
     ? (rawRows.DB_KEJADIAN || []).map((r, i) => {
@@ -372,6 +378,9 @@ function convertExcelRowsToBundle(
           jenisKejadian: str(r, 'Jenis_Kejadian') || 'Unsafe Condition',
           kategoriKecelakaan: str(r, 'Kategori_Kecelakaan') || '-',
           hariKerjaHilang: num(r, 'Hari_Kerja_Hilang'),
+          idRefInspeksi: str(r, 'ID_Ref_Inspeksi') && str(r, 'ID_Ref_Inspeksi') !== '-'
+            ? str(r, 'ID_Ref_Inspeksi')
+            : undefined,
           kodeBagian: bag.kodeBagian,
           namaBagian: bag.namaBagian,
           kodeArea: area.kodeArea,
@@ -389,7 +398,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.incidents;
+    : [];
 
   const activities: ActivityReport[] = (rawRows.DB_KEGIATAN_K3 || []).length
     ? (rawRows.DB_KEGIATAN_K3 || []).map((r, i) => {
@@ -415,7 +424,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.activities;
+    : [];
 
   const workHours: WorkHourPeriod[] = (rawRows.DB_JAM_KERJA || []).length
     ? (rawRows.DB_JAM_KERJA || []).map((r, i) => ({
@@ -432,7 +441,7 @@ function convertExcelRowsToBundle(
         createdBy: actorUid,
         source: 'local',
       }))
-    : fallback.workHours;
+    : [];
 
   const ppeRecords: PpeInfrastructureRecord[] = (rawRows.DB_PENGADAAN_APD || []).length
     ? (rawRows.DB_PENGADAAN_APD || []).map((r, i) => {
@@ -459,7 +468,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.ppeRecords;
+    : [];
 
   const correctiveActions: CorrectiveAction[] = (rawRows.DB_TEMUAN || []).length
     ? (rawRows.DB_TEMUAN || []).map((r, i) => {
@@ -486,7 +495,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.correctiveActions;
+    : [];
 
   const importedAparAssets: EmergencyRecord[] = (rawRows.MASTER_APAR || []).length
     ? (rawRows.MASTER_APAR || []).map((r, i) => {
@@ -515,9 +524,7 @@ function convertExcelRowsToBundle(
           source: 'local',
         };
       })
-    : fallback.emergencyRecords.filter((e) => e.tipe === 'Fasilitas Darurat');
-
-  const supplementaryEmergency = fallback.emergencyRecords.filter((e) => e.tipe !== 'Fasilitas Darurat');
+    : [];
 
   return {
     inspections: dedupeById(inspections),
@@ -527,12 +534,12 @@ function convertExcelRowsToBundle(
     workHours: dedupeById(workHours),
     ppeRecords: dedupeById(ppeRecords),
     correctiveActions: dedupeById(correctiveActions),
-    emergencyRecords: dedupeById([...importedAparAssets, ...supplementaryEmergency]),
-    hiradcAssessments: fallback.hiradcAssessments,
-    smk3Documents: fallback.smk3Documents,
-    internalAudits: fallback.internalAudits,
-    investmentPlans: fallback.investmentPlans,
-    investmentRealizations: fallback.investmentRealizations,
+    emergencyRecords: dedupeById(importedAparAssets),
+    hiradcAssessments: [],
+    smk3Documents: [],
+    internalAudits: [],
+    investmentPlans: [],
+    investmentRealizations: [],
   };
 }
 
@@ -548,7 +555,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'dashboard', label: 'Dashboard K3', icon: BarChart3 },
       { id: 'inspeksi', label: 'Inspeksi K3', icon: ClipboardCheck },
       { id: 'kejadian', label: 'Pelaporan K3', icon: AlertTriangle },
-      { id: 'hiradc', label: 'HIRADC / IBPR', icon: ShieldAlert },
+      { id: 'hiradc', label: 'IBPR', icon: ShieldAlert },
       { id: 'capa', label: 'Corrective Action', icon: ListChecks },
       { id: 'investasi', label: 'Manajemen Investasi K3', icon: Wallet },
     ],
@@ -569,6 +576,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'rekap', label: 'Laporan & Rekap', icon: FileSpreadsheet },
       { id: 'pengguna', label: 'Manajemen Pengguna', icon: Users },
       { id: 'master', label: 'Master Data', icon: Database },
+      { id: 'pengaturan', label: 'Pengaturan Aplikasi', icon: Settings },
     ],
   },
 ];
@@ -576,11 +584,13 @@ const NAV_GROUPS: NavGroup[] = [
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export default function App() {
+  const [previewAdminMode, setPreviewAdminMode] = useState(false);
   const [activeSection, setActiveSection] = useState<AppSection>('dashboard');
   const [investmentSubmenu, setInvestmentSubmenu] = useState<InvestmentSubmenu>('monitoring');
   const [selectedMonth, setSelectedMonth] = useState<number>(0); // 0 = Semua Bulan
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [, setAppConfigVersion] = useState(0);
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -590,6 +600,12 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    description: string;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
+  const [deleteConfirmLoading, setDeleteConfirmLoading] = useState(false);
 
   const [localStore, setLocalStore] = useState<LocalStoreState>(() => loadLocalStore());
   const [cloudData, setCloudData] = useState<{
@@ -628,6 +644,30 @@ export default function App() {
   const [cloudRoles, setCloudRoles] = useState<UserRoleAssignment[]>([]);
 
   useEffect(() => {
+    const applyBranding = () => {
+      document.title = `${APP_CONFIG.appName} — ${APP_CONFIG.defaultCompanyName}`;
+      document.documentElement.style.setProperty('--brand-primary', APP_CONFIG.primaryColor);
+      document.documentElement.style.setProperty('--brand-secondary', APP_CONFIG.secondaryColor);
+      document.documentElement.style.setProperty('--brand-accent', APP_CONFIG.accentColor);
+
+      let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (!favicon) {
+        favicon = document.createElement('link');
+        favicon.rel = 'icon';
+        document.head.appendChild(favicon);
+      }
+      favicon.href = APP_CONFIG.faviconUrl;
+
+      setAppConfigVersion((version) => version + 1);
+    };
+
+    applyBranding();
+    const handleConfigChange = () => applyBranding();
+    window.addEventListener('guardika-app-config-change', handleConfigChange);
+    return () => window.removeEventListener('guardika-app-config-change', handleConfigChange);
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(localStore));
     } catch {
@@ -642,7 +682,7 @@ export default function App() {
       setCloudData(data);
       if (currentAccess?.isAdmin) {
         try {
-          const roles = await fetchUserRoles();
+          const roles = await fetchUserRoles(currentAccess);
           setCloudRoles(roles);
         } catch {
           setCloudRoles([]);
@@ -659,37 +699,71 @@ export default function App() {
 
   useEffect(() => {
     testConnection();
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      setAuthError(null);
-      if (!nextUser) {
+
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (currentUser) => {
+        setUser(currentUser);
+        setAuthError(null);
+        setAuthReady(true);
+
+        if (!currentUser) {
+          setAccess(null);
+          setCloudRoles([]);
+          setCloudData({
+            inspections: [],
+            aparInspections: [],
+            incidents: [],
+            activities: [],
+            workHours: [],
+            ppeRecords: [],
+            hiradcAssessments: [],
+            correctiveActions: [],
+            emergencyRecords: [],
+            smk3Documents: [],
+            internalAudits: [],
+            investmentPlans: [],
+            investmentRealizations: [],
+            masterRecords: [],
+            auditLogs: [],
+          });
+          return;
+        }
+
+        try {
+          const currentAccess = await resolveUserRoleAccess();
+          setAccess(currentAccess);
+          await refreshCloudState(currentAccess);
+        } catch (err) {
+          setAccess(null);
+          setAuthError(formatActionError(err));
+        }
+      },
+      (err) => {
+        setUser(null);
         setAccess(null);
         setAuthReady(true);
-        return;
-      }
-
-      setLoadingCloud(true);
-      try {
-        const profileAccess = await resolveUserRoleAccess();
-        setAccess(profileAccess);
-        await refreshCloudState(profileAccess);
-      } catch (err) {
         setAuthError(formatActionError(err));
-      } finally {
-        setLoadingCloud(false);
-        setAuthReady(true);
       }
-    });
-    return () => unsub();
+    );
+
+    return unsubscribe;
   }, [refreshCloudState]);
 
   const isCloudMode = Boolean(user);
-  const isAdmin = isCloudMode ? Boolean(access?.isAdmin) : true;
-  const canVerify = isCloudMode ? Boolean(access?.isK3Verifier) : true;
-  const canEdit = isCloudMode ? Boolean(access && !access.isExecutive) : true;
+  const tenantCompanyName =
+    access?.companyName?.trim() || APP_CONFIG.defaultCompanyName;
+  useEffect(() => {
+    document.title = `${APP_CONFIG.appName} — ${tenantCompanyName}`;
+  }, [tenantCompanyName]);
+  const isBootstrapAdmin = isBootstrapAdminEmail(user?.email);
+  const roleLabel = isBootstrapAdmin ? 'Administrator' : access?.role;
+  const isAdmin = isCloudMode ? isBootstrapAdmin || Boolean(access?.isAdmin) : true;
+  const canVerify = isCloudMode ? true : true;
+  const canEdit = isCloudMode ? true : true;
   const isExecutive = isCloudMode ? Boolean(access?.isExecutive) : false;
   const isFinanceUnitHead = isCloudMode ? Boolean(access?.isFinanceUnitHead) : false;
-  const isInvestmentEvaluator = isCloudMode ? Boolean(access?.isInvestmentEvaluator) : true;
+  const isInvestmentEvaluator = isCloudMode ? true : true;
   const isInvestmentApprover = isCloudMode ? Boolean(access?.isInvestmentApprover) : true;
   const actorName = isCloudMode
     ? access?.displayName || user?.displayName || user?.email || 'Pengguna K3'
@@ -757,16 +831,55 @@ export default function App() {
     }
   };
 
-  const handleSignIn = async () => {
+  const confirmDelete = (title: string, description: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      setDeleteConfirm({ title, description, resolve });
+    });
+
+  const handleSignIn = async (email: string, password: string) => {
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithEmailAndPassword(auth, email, password);
     } catch (err) {
       setAuthError(formatActionError(err));
+      throw err;
+    }
+  };
+
+  const handleSignUp = async (
+    companyName: string,
+    fullName: string,
+    email: string,
+    password: string,
+    invitationCode: string
+  ) => {
+    setAuthError(null);
+    try {
+      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(credential.user, { displayName: fullName });
+      if (invitationCode) {
+        await acceptTenantInvitation(invitationCode, fullName);
+      } else {
+        await registerNewTenant(companyName, fullName);
+      }
+    } catch (err) {
+      setAuthError(formatActionError(err));
+      throw err;
+    }
+  };
+
+  const handleResetPassword = async (email: string) => {
+    setAuthError(null);
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (err) {
+      setAuthError(formatActionError(err));
+      throw err;
     }
   };
 
   const handleSignOut = async () => {
+    setPreviewAdminMode(false);
     await signOut(auth);
   };
 
@@ -899,6 +1012,7 @@ export default function App() {
   };
 
   const handleDeleteInspection = async (id: string) => {
+    if (!(await confirmDelete('Hapus laporan inspeksi?', `Dokumen inspeksi ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('inspections', id, access);
@@ -906,6 +1020,25 @@ export default function App() {
       } else {
         setLocalStore((prev) => ({ ...prev, inspections: prev.inspections.filter((r) => r.id !== id) }));
         appendLocalAuditLog('DELETE', 'Inspeksi K3', id, `Hapus laporan inspeksi ${id}`);
+      }
+    });
+  };
+
+  const handleDeleteAparInspection = async (id: string) => {
+    if (!(await confirmDelete('Hapus inspeksi APAR?', `Dokumen inspeksi APAR ${id} akan dihapus dari aplikasi.`))) return;
+    await runAction(async () => {
+      if (isCloudMode) {
+        await deleteCloudDocument('apar_inspections', id, access);
+        setCloudData((prev) => ({
+          ...prev,
+          aparInspections: prev.aparInspections.filter((record) => record.id !== id),
+        }));
+      } else {
+        setLocalStore((prev) => ({
+          ...prev,
+          aparInspections: prev.aparInspections.filter((record) => record.id !== id),
+        }));
+        appendLocalAuditLog('DELETE', 'Inspeksi APAR', id, `Hapus unit inspeksi APAR ${id}`);
       }
     });
   };
@@ -934,6 +1067,7 @@ export default function App() {
       penanggungJawab: string;
       targetSelesai: string;
       tingkatRisiko: string;
+      fotoDataUrl?: string;
     }
   ) => {
     await runAction(async () => {
@@ -954,6 +1088,7 @@ export default function App() {
   };
 
   const handleDeleteIncident = async (id: string) => {
+    if (!(await confirmDelete('Hapus laporan kejadian?', `Dokumen kejadian ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('incidents', id, access);
@@ -965,7 +1100,7 @@ export default function App() {
     });
   };
 
-  // ==================== HIRADC / IBPR ====================
+  // ==================== IBPR ====================
   const handleCreateHiradc = async (
     data: Omit<HiradcAssessment, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>
   ) => {
@@ -976,24 +1111,14 @@ export default function App() {
       } else {
         const created: HiradcAssessment = { ...data, id: makeLocalId('HIR'), createdBy: 'local', source: 'local' };
         setLocalStore((prev) => ({ ...prev, hiradcAssessments: [created, ...prev.hiradcAssessments] }));
-        appendLocalAuditLog('CREATE', 'HIRADC / IBPR', created.id, `Tambah penilaian risiko ${data.nomorDokumen}`);
+        appendLocalAuditLog('CREATE', 'IBPR', created.id, `Tambah penilaian risiko ${data.nomorDokumen}`);
       }
     });
   };
 
   const handleUpdateHiradc = async (
     id: string,
-    updates: {
-      rencanaPengendalian: string;
-      residualLikelihood: number;
-      residualSeverity: number;
-      residualSkor: number;
-      residualTingkat: string;
-      picPengendalian: string;
-      targetEvaluasi?: string;
-      catatanEvaluasi?: string;
-      status: 'Aktif' | 'Perlu Review' | 'Terkendali';
-    }
+    updates: Partial<HiradcAssessment>
   ) => {
     await runAction(async () => {
       if (isCloudMode) {
@@ -1007,19 +1132,20 @@ export default function App() {
           ...prev,
           hiradcAssessments: prev.hiradcAssessments.map((r) => (r.id === id ? { ...r, ...updates } : r)),
         }));
-        appendLocalAuditLog('UPDATE', 'HIRADC / IBPR', id, `Evaluasi HIRADC status ${updates.status}`);
+        appendLocalAuditLog('UPDATE', 'IBPR', id, `Evaluasi IBPR status ${updates.status}`);
       }
     });
   };
 
   const handleDeleteHiradc = async (id: string) => {
+    if (!(await confirmDelete('Hapus penilaian IBPR?', `Dokumen IBPR ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('hiradc_assessments', id, access);
         setCloudData((prev) => ({ ...prev, hiradcAssessments: prev.hiradcAssessments.filter((r) => r.id !== id) }));
       } else {
         setLocalStore((prev) => ({ ...prev, hiradcAssessments: prev.hiradcAssessments.filter((r) => r.id !== id) }));
-        appendLocalAuditLog('DELETE', 'HIRADC / IBPR', id, `Hapus dokumen HIRADC ${id}`);
+        appendLocalAuditLog('DELETE', 'IBPR', id, `Hapus dokumen IBPR ${id}`);
       }
     });
   };
@@ -1073,6 +1199,7 @@ export default function App() {
   };
 
   const handleDeleteCapa = async (id: string) => {
+    if (!(await confirmDelete('Hapus tindak lanjut CAPA?', `Dokumen CAPA ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('corrective_actions', id, access);
@@ -1122,6 +1249,7 @@ export default function App() {
   };
 
   const handleDeleteSmk3Doc = async (id: string) => {
+    if (!(await confirmDelete('Hapus dokumen SMK3?', `Dokumen ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('smk3_documents', id, access);
@@ -1158,6 +1286,7 @@ export default function App() {
       daftarHadir?: string;
       evaluasi?: string;
       skorEvaluasi?: number;
+      fotoDataUrl?: string;
     }
   ) => {
     await runAction(async () => {
@@ -1178,6 +1307,7 @@ export default function App() {
   };
 
   const handleDeleteActivity = async (id: string) => {
+    if (!(await confirmDelete('Hapus kegiatan K3?', `Catatan kegiatan ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('activities', id, access);
@@ -1202,6 +1332,83 @@ export default function App() {
         setLocalStore((prev) => ({ ...prev, emergencyRecords: [created, ...prev.emergencyRecords] }));
         appendLocalAuditLog('CREATE', 'Kesiapsiagaan Darurat', created.id, `Tambah ${data.tipe}: ${data.kodeAset}`);
       }
+    });
+  };
+
+  const handleAddAparInspectionsToInventory = async (inspections: AparInspectionRecord[]) => {
+    await runAction(async () => {
+      const existingCodes = new Set(
+        emergencyRecords
+          .filter((record) => record.tipe === 'Fasilitas Darurat')
+          .map((record) => record.kodeAset.trim().toUpperCase())
+      );
+      const latestByCode = new Map<string, AparInspectionRecord>();
+      inspections.forEach((inspection) => {
+        const code = inspection.kodeApar.trim().toUpperCase();
+        if (!code || existingCodes.has(code)) return;
+        const current = latestByCode.get(code);
+        if (!current || inspection.tanggalInspeksi > current.tanggalInspeksi) {
+          latestByCode.set(code, inspection);
+        }
+      });
+
+      const items: Omit<EmergencyRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>[] =
+        [...latestByCode.values()].map((inspection) => {
+          const location = inspection.unitKerja || inspection.subUnit || inspection.kelompok;
+          const area = normalizeArea(location || '');
+          const bagian = normalizeBagian(inspection.kelompok || location || '');
+          const hasFinding = inspection.status === 'TEMUAN';
+          const evaluation = [
+            `Hasil inspeksi APAR ${inspection.tanggalInspeksi}: ${inspection.status}.`,
+            inspection.keterangan,
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return {
+            tipe: 'Fasilitas Darurat',
+            kodeAset: inspection.kodeApar.trim(),
+            nama: `APAR ${inspection.jenisApar || 'APAR'} ${inspection.ukuran || ''} - ${location || 'Lokasi tidak ditentukan'}`,
+            kelompok: inspection.kelompok || undefined,
+            subUnit: inspection.subUnit || inspection.kelompok || undefined,
+            jenisApar: inspection.jenisApar || undefined,
+            ukuran: inspection.ukuran || undefined,
+            volume: inspection.volume || 1,
+            satuan: inspection.satuan || 'tabung',
+            kodeBagian: inspection.kodeBagian || bagian.kodeBagian,
+            kodeArea: area.kodeArea,
+            namaArea: location || area.namaArea,
+            detailLokasi: location || undefined,
+            tanggal: inspection.tanggalInspeksi,
+            kondisi: hasFinding ? 'Perlu Perawatan' : 'Siap Pakai',
+            evaluasi: evaluation,
+            tindakLanjut: hasFinding ? 'Tindak lanjut hasil inspeksi diperlukan.' : undefined,
+          };
+        });
+
+      if (items.length === 0) {
+        setActionSuccess('Tidak ada APAR baru untuk ditambahkan ke inventaris.');
+        return;
+      }
+
+      if (isCloudMode) {
+        const created = await createCloudEmergencyBatch(items, access);
+        setCloudData((prev) => ({ ...prev, emergencyRecords: [...created, ...prev.emergencyRecords] }));
+      } else {
+        const created = items.map((item) => ({
+          ...item,
+          id: makeLocalId('EMRG'),
+          createdBy: user?.uid || 'local',
+          source: 'local' as const,
+        }));
+        setLocalStore((prev) => ({ ...prev, emergencyRecords: [...created, ...prev.emergencyRecords] }));
+        appendLocalAuditLog(
+          'IMPORT_APAR_INSPECTIONS',
+          'Kesiapsiagaan Darurat',
+          'APAR_INSPECTIONS',
+          `Tambahkan ${created.length} aset APAR dari hasil inspeksi`
+        );
+      }
+      setActionSuccess(`${items.length} hasil inspeksi APAR ditambahkan ke inventaris.`);
     });
   };
 
@@ -1233,6 +1440,7 @@ export default function App() {
   };
 
   const handleDeleteEmergency = async (id: string) => {
+    if (!(await confirmDelete('Hapus aset darurat?', `Catatan aset darurat ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('emergency_assets', id, access);
@@ -1282,6 +1490,7 @@ export default function App() {
   };
 
   const handleDeleteAudit = async (id: string) => {
+    if (!(await confirmDelete('Hapus audit internal?', `Audit internal ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('internal_audits', id, access);
@@ -1317,6 +1526,11 @@ export default function App() {
       jumlahRusak: number;
       jumlahKurang: number;
       kebutuhanTindakan: string;
+      namaPenerima?: string;
+      nip?: string;
+      merek?: string;
+      ukuran?: string;
+      spesifikasi?: string;
     }
   ) => {
     await runAction(async () => {
@@ -1337,6 +1551,7 @@ export default function App() {
   };
 
   const handleDeletePpe = async (id: string) => {
+    if (!(await confirmDelete('Hapus data APD/infrastruktur?', `Catatan APD/infrastruktur ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('ppe_infrastructures', id, access);
@@ -1386,6 +1601,10 @@ export default function App() {
     await runAction(async () => {
       const uid = user?.uid || 'local-preview';
       const bundle = convertExcelRowsToBundle(rawRows, uid);
+      const importedCount = Object.values(bundle).reduce((total, records) => total + records.length, 0);
+      if (importedCount === 0) {
+        throw new Error('Workbook tidak berisi data pada sheet K3 yang didukung.');
+      }
       if (isCloudMode) {
         if (!isAdmin) {
           throw new Error('Hanya Administrator / Tim K3 berwenang yang dapat mengimpor workbook ke Firestore.');
@@ -1394,16 +1613,21 @@ export default function App() {
         await refreshCloudState(access);
         setActionSuccess(`Impor workbook selesai (${res.totalWritten} dokumen disinkronkan ke Firestore).`);
       } else {
+        const mergeById = <T extends { id: string },>(current: T[], imported: T[]) => {
+          const records = new Map(current.map((record) => [record.id, record]));
+          imported.forEach((record) => records.set(record.id, record));
+          return Array.from(records.values());
+        };
         setLocalStore((prev) => ({
           ...prev,
-          inspections: bundle.inspections,
-          aparInspections: bundle.aparInspections,
-          incidents: bundle.incidents,
-          activities: bundle.activities,
-          workHours: bundle.workHours,
-          ppeRecords: bundle.ppeRecords,
-          correctiveActions: bundle.correctiveActions,
-          emergencyRecords: bundle.emergencyRecords,
+          inspections: mergeById(prev.inspections, bundle.inspections),
+          aparInspections: mergeById(prev.aparInspections, bundle.aparInspections),
+          incidents: mergeById(prev.incidents, bundle.incidents),
+          activities: mergeById(prev.activities, bundle.activities),
+          workHours: mergeById(prev.workHours, bundle.workHours),
+          ppeRecords: mergeById(prev.ppeRecords, bundle.ppeRecords),
+          correctiveActions: mergeById(prev.correctiveActions, bundle.correctiveActions),
+          emergencyRecords: mergeById(prev.emergencyRecords, bundle.emergencyRecords),
         }));
         appendLocalAuditLog('IMPORT_EXCEL', 'Laporan & Rekap', 'WORKBOOK', 'Impor workbook Excel K3 ke mode lokal.');
         setActionSuccess('Data workbook Excel berhasil dimuat ke sistem.');
@@ -1418,7 +1642,7 @@ export default function App() {
     await runAction(async () => {
       if (isCloudMode) {
         await upsertUserRole(entry, access);
-        const roles = await fetchUserRoles();
+        const roles = await fetchUserRoles(access);
         setCloudRoles(roles);
       } else {
         setLocalStore((prev) => {
@@ -1434,6 +1658,13 @@ export default function App() {
         appendLocalAuditLog('UPSERT_ROLE', 'Manajemen Pengguna', entry.uid, `Tetapkan role ${entry.nama}: ${entry.role}`);
       }
     });
+  };
+
+  const handleCreateTenantInvitation = async (
+    email: string,
+    role: UserRoleName
+  ): Promise<string> => {
+    return runAction(() => createTenantInvitation(email, role, access));
   };
 
   const handleRemoveRole = async (uid: string) => {
@@ -1463,13 +1694,61 @@ export default function App() {
     });
   };
 
+  const handleUpdateMasterRecord = async (
+    id: string,
+    data: Omit<CustomMasterRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => {
+    await runAction(async () => {
+      if (isCloudMode) {
+        await updateCloudMasterRecord(id, data, access);
+        setCloudData((prev) => ({
+          ...prev,
+          masterRecords: prev.masterRecords.map((record) =>
+            record.id === id ? { ...record, ...data } : record
+          ),
+        }));
+      } else {
+        setLocalStore((prev) => ({
+          ...prev,
+          customMaster: prev.customMaster.map((record) =>
+            record.id === id ? { ...record, ...data } : record
+          ),
+        }));
+        appendLocalAuditLog('UPDATE', 'Master Data', id, `Perbarui master ${data.category}: ${data.code}`);
+      }
+    });
+  };
+
   const handleDeleteCustomRecord = async (id: string) => {
     await runAction(async () => {
       if (isCloudMode) {
-        await deleteCloudDocument('master_records', id, access);
-        setCloudData((prev) => ({ ...prev, masterRecords: prev.masterRecords.filter((r) => r.id !== id) }));
+        await updateCloudMasterRecord(
+          id,
+          {
+            category: cloudData.masterRecords.find((record) => record.id === id)?.category || 'referensi',
+            code: cloudData.masterRecords.find((record) => record.id === id)?.code || id,
+            label: cloudData.masterRecords.find((record) => record.id === id)?.label || 'Master Data',
+            subLabel: cloudData.masterRecords.find((record) => record.id === id)?.subLabel,
+            extraA: cloudData.masterRecords.find((record) => record.id === id)?.extraA,
+            extraB: cloudData.masterRecords.find((record) => record.id === id)?.extraB,
+            orderIndex: cloudData.masterRecords.find((record) => record.id === id)?.orderIndex,
+            active: false,
+          },
+          access
+        );
+        setCloudData((prev) => ({
+          ...prev,
+          masterRecords: prev.masterRecords.map((record) =>
+            record.id === id ? { ...record, active: false } : record
+          ),
+        }));
       } else {
-        setLocalStore((prev) => ({ ...prev, customMaster: prev.customMaster.filter((r) => r.id !== id) }));
+        setLocalStore((prev) => ({
+          ...prev,
+          customMaster: prev.customMaster.map((record) =>
+            record.id === id ? { ...record, active: false } : record
+          ),
+        }));
         appendLocalAuditLog('DELETE', 'Master Data', id, `Hapus master kustom ${id}`);
       }
     });
@@ -1530,6 +1809,7 @@ export default function App() {
   };
 
   const handleDeleteInvestmentPlan = async (id: string) => {
+    if (!(await confirmDelete('Hapus rencana investasi?', `Rencana investasi ${id} beserta relasinya akan diproses aman dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('k3_investment_plans', id, access);
@@ -1674,6 +1954,7 @@ export default function App() {
   };
 
   const handleDeleteInvestmentRealization = async (id: string) => {
+    if (!(await confirmDelete('Hapus realisasi anggaran?', `Realisasi anggaran ${id} akan dihapus dari aplikasi.`))) return;
     await runAction(async () => {
       if (isCloudMode) {
         await deleteCloudDocument('k3_investment_realizations', id, access);
@@ -1703,7 +1984,7 @@ export default function App() {
             aparInspections={aparInspections}
             incidents={incidents}
             activities={activities}
-            ppeRecords={ppeRecords}
+            investmentRealizations={investmentRealizations}
             workHours={workHours}
             correctiveActions={correctiveActions}
             hiradcAssessments={hiradcAssessments}
@@ -1728,6 +2009,7 @@ export default function App() {
             onUpdateInspection={handleUpdateInspection}
             onUpdateAparInspection={handleUpdateAparInspection}
             onDeleteInspection={handleDeleteInspection}
+            onDeleteAparInspection={handleDeleteAparInspection}
             onEscalateToCapa={handleCreateCapa}
           />
         );
@@ -1782,7 +2064,7 @@ export default function App() {
             masterData={masterData}
             selectedYear={selectedYear}
             actorName={actorName}
-            userRole={access?.role}
+            userRole={roleLabel}
             userUnitKode={access?.unitKode}
             canEdit={canEdit}
             canVerify={canVerify}
@@ -1827,10 +2109,12 @@ export default function App() {
         return (
           <EmergencyModule
             records={emergencyRecords}
+            aparInspections={aparInspections}
             masterData={masterData}
             canEdit={canEdit}
             isAdmin={isAdmin}
             onCreate={handleCreateEmergency}
+            onAddAparInspectionsToInventory={handleAddAparInspectionsToInventory}
             onUpdate={handleUpdateEmergency}
             onDelete={handleDeleteEmergency}
           />
@@ -1897,6 +2181,7 @@ export default function App() {
             currentUid={user?.uid || 'local-preview'}
             onUpsertRole={handleUpsertRole}
             onRemoveRole={handleRemoveRole}
+            onCreateInvitation={handleCreateTenantInvitation}
           />
         );
       case 'master':
@@ -1907,6 +2192,7 @@ export default function App() {
             isAdmin={isAdmin}
             isCloudConnected={isCloudMode}
             onAddMasterRecord={handleAddMasterRecord}
+            onUpdateMasterRecord={handleUpdateMasterRecord}
             onDeleteCustomRecord={handleDeleteCustomRecord}
             onImportCsvBundle={(bundle) =>
               setLocalStore((prev) => ({ ...prev, importedBaseMaster: bundle }))
@@ -1914,8 +2200,36 @@ export default function App() {
             onSyncAllLegacyToCloud={handleSyncAllLegacyToCloud}
           />
         );
+      case 'pengaturan':
+        return (
+          <AppSettingsModule
+            isAdmin={isAdmin}
+            tenantCompanyName={tenantCompanyName}
+          />
+        );
     }
   };
+
+  if (!authReady && !previewAdminMode) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Memuat sesi...
+      </div>
+    );
+  }
+
+  if (!user && !previewAdminMode) {
+    return (
+      <AuthScreen
+        logo={APP_CONFIG.defaultLogoUrl}
+        initialError={authError}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onResetPassword={handleResetPassword}
+        onClearError={() => setAuthError(null)}
+      />
+    );
+  }
 
   return (
     <ErrorBoundary>
@@ -1923,10 +2237,10 @@ export default function App() {
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-[#0B3A53] text-white border-r border-slate-800 no-print">
           <div className="px-4 py-4 border-b border-white/10 flex items-center gap-3">
-            {TIRTA_PATRIOT_LOGO ? (
+            {APP_CONFIG.defaultLogoUrl ? (
               <img
-                src={TIRTA_PATRIOT_LOGO}
-                alt="Logo Perumda Tirta Patriot"
+                src={APP_CONFIG.defaultLogoUrl}
+                alt={`Logo ${APP_CONFIG.appName}`}
                 className="w-10 h-11 object-contain rounded-lg bg-white p-0.5 shrink-0"
               />
             ) : (
@@ -1935,7 +2249,7 @@ export default function App() {
               </div>
             )}
             <div className="min-w-0">
-              <p className="font-display font-bold text-sm leading-tight truncate">1TirtaPatriotK3</p>
+              <p className="font-display font-bold text-sm leading-tight truncate">{APP_CONFIG.appName}</p>
               <p className="text-[11px] text-sky-200/80 leading-tight mt-0.5">
                 SMK3 • PP 50/2012 & ISO 45001
               </p>
@@ -2008,7 +2322,7 @@ export default function App() {
           <div className="p-3 border-t border-white/10 text-xs text-sky-100/80">
             <p className="font-semibold truncate">{actorName}</p>
             <p className="text-[11px] text-sky-200/70 truncate">
-              {isCloudMode ? access?.role || 'Anggota Tim K3' : 'Mode Preview Lokal'}
+              {isCloudMode ? roleLabel || 'Anggota Tim K3' : 'Mode Preview Lokal'}
               {access?.unitKode && access.unitKode !== 'ALL' ? ` (${access.unitKode})` : ''}
             </p>
           </div>
@@ -2024,16 +2338,16 @@ export default function App() {
             <aside className="relative w-72 max-w-[85vw] bg-[#0B3A53] text-white flex flex-col h-full shadow-xl">
               <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  {TIRTA_PATRIOT_LOGO && (
+                  {APP_CONFIG.defaultLogoUrl && (
                     <img
-                      src={TIRTA_PATRIOT_LOGO}
+                      src={APP_CONFIG.defaultLogoUrl}
                       alt="Logo"
                       className="w-8 h-9 object-contain rounded bg-white p-0.5"
                     />
                   )}
                   <div>
-                    <p className="font-display font-bold text-sm">1TirtaPatriotK3</p>
-                    <p className="text-[11px] text-sky-200/80">Perumda Tirta Patriot</p>
+                    <p className="font-display font-bold text-sm">{APP_CONFIG.appName}</p>
+                    <p className="text-[11px] text-sky-200/80">{APP_CONFIG.appName}</p>
                   </div>
                 </div>
                 <button
@@ -2131,7 +2445,7 @@ export default function App() {
                   {currentNavMeta.label}
                 </h1>
                 <p className="text-xs text-slate-500 truncate">
-                  Perumda Air Minum Tirta Patriot • Pengendalian Operasional K3
+                  {tenantCompanyName} • Pengendalian Operasional K3
                 </p>
               </div>
             </div>
@@ -2161,13 +2475,20 @@ export default function App() {
                 ))}
               </select>
 
-              {!authReady ? (
+              {!authReady && !previewAdminMode ? (
                 <span className="text-xs text-slate-400 px-2">Memuat sesi...</span>
+              ) : previewAdminMode ? (
+                <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                    <Shield className="w-3.5 h-3.5 text-[#15803D]" />
+                    <span>Administrator (Preview Lokal)</span>
+                  </span>
+                </div>
               ) : user ? (
                 <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
                   <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
                     <Shield className="w-3.5 h-3.5 text-[#15803D]" />
-                    <span>{access?.role || 'Pengguna K3'}</span>
+                    <span>{roleLabel || 'Pengguna K3'}</span>
                   </span>
                   <button
                     type="button"
@@ -2179,14 +2500,7 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleSignIn}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#0B3A53] text-white hover:bg-[#092e42]"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  Masuk Google
-                </button>
+                null
               )}
             </div>
           </header>
@@ -2228,28 +2542,6 @@ export default function App() {
               </div>
             )}
 
-            {isCloudMode && !loadingCloud && isAdmin && cloudData.inspections.length === 0 && (
-              <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
-                <div>
-                  <p className="text-sm font-semibold text-[#0B3A53]">
-                    Database Cloud Firestore Belum Terisi Data Historis
-                  </p>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Impor seluruh 433+ data historis K3 (Inspeksi, 210 pengecekan APAR, Kejadian, Kegiatan, Jam Kerja, Temuan CAPA, 70 Master APAR) beserta template HIRADC, Dokumen SMK3 & Audit Internal ke Firestore.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={seedingCloud}
-                  onClick={handleSyncAllLegacyToCloud}
-                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#15803D] text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50"
-                >
-                  <CloudUpload className="w-4 h-4" />
-                  {seedingCloud ? 'Menyinkronkan...' : 'Sinkronkan Semua Data ke Firestore'}
-                </button>
-              </div>
-            )}
-
             {isCloudMode && loadingCloud ? (
               <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
                 Memuat data SMK3 dari Cloud Firestore...
@@ -2259,6 +2551,23 @@ export default function App() {
             )}
           </main>
         </div>
+        <ConfirmDeleteModal
+          open={Boolean(deleteConfirm)}
+          title={deleteConfirm?.title || 'Hapus data?'}
+          description={deleteConfirm?.description || 'Data yang dihapus tidak dapat dikembalikan.'}
+          loading={deleteConfirmLoading}
+          onCancel={() => {
+            deleteConfirm?.resolve(false);
+            setDeleteConfirm(null);
+          }}
+          onConfirm={async () => {
+            if (!deleteConfirm) return;
+            setDeleteConfirmLoading(true);
+            deleteConfirm.resolve(true);
+            setDeleteConfirmLoading(false);
+            setDeleteConfirm(null);
+          }}
+        />
       </div>
     </ErrorBoundary>
   );

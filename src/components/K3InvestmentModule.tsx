@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { APP_CONFIG } from '../config/appConfig';
 import {
   AlertCircle,
   ArrowRight,
@@ -139,7 +140,7 @@ export function K3InvestmentModule({
   onDeleteRealization,
 }: K3InvestmentModuleProps) {
   const defaultBagian = masterData.bagian[0] || { kodeBagian: 'BG-07', namaBagian: 'Bagian Produksi' };
-  const defaultArea = masterData.area[0] || { kodeArea: 'AR-02', namaArea: 'IPA Teluk Buyung' };
+  const defaultArea = masterData.area[0] || { kodeArea: 'AR-02', namaArea: 'IPA Fasilitas Utama' };
   const todayIso = () => new Date().toISOString().slice(0, 10);
 
   // Module-level inline alerts
@@ -237,7 +238,7 @@ export function K3InvestmentModule({
   const [planNamaPengusul, setPlanNamaPengusul] = useState<string>(actorName);
   const [planPenanggungJawab, setPlanPenanggungJawab] = useState<string>(actorName);
   const [planSumberKebutuhan, setPlanSumberKebutuhan] =
-    useState<InvestmentSourceNeed>('IBPR/HIRADC');
+    useState<InvestmentSourceNeed>('IBPR');
   const [planReferensiSumberLain, setPlanReferensiSumberLain] = useState<string>('');
   const [planHiradcIds, setPlanHiradcIds] = useState<string[]>([]);
   const [planNomorIbprRefs, setPlanNomorIbprRefs] = useState<string[]>([]);
@@ -337,7 +338,7 @@ export function K3InvestmentModule({
     setPlanKategori(INVESTMENT_CATEGORIES[0]);
     setPlanNamaPengusul(actorName);
     setPlanPenanggungJawab(actorName);
-    setPlanSumberKebutuhan('IBPR/HIRADC');
+    setPlanSumberKebutuhan('IBPR');
     setPlanReferensiSumberLain('');
     setPlanHiradcIds([]);
     setPlanNomorIbprRefs([]);
@@ -362,7 +363,7 @@ export function K3InvestmentModule({
     const highestRisk = [...selected].sort((a, b) => b.skorRisiko - a.skorRisiko)[0];
     const suggestedCat = mapHiradcControlToCategory(selected);
 
-    setPlanSumberKebutuhan('IBPR/HIRADC');
+    setPlanSumberKebutuhan('IBPR');
     setPlanHiradcIds(selected.map((h) => h.id));
     setPlanNomorIbprRefs(selected.map((h) => h.nomorDokumen));
     setPlanIbprSnapshots(snapshots);
@@ -393,13 +394,13 @@ export function K3InvestmentModule({
       selected.map((s) => `${s.sumberBahaya} -> ${s.risikoDampak} (L${s.likelihood}×S${s.severity})`).join('; ')
     );
     setPlanManfaat(
-      `Menurunkan tingkat risiko dari ${highestRisk.tingkatRisiko} menuju kategori terkendali sesuai target residual HIRADC.`
+      `Menurunkan tingkat risiko dari ${highestRisk.tingkatRisiko} menuju kategori terkendali sesuai target residual IBPR.`
     );
     setPlanDampakTidakDilaksanakan(
       `Potensi ${primary.risikoDampak} tetap tinggi dan belum memenuhi persyaratan pengendalian risiko PP 50/2012 & ISO 45001:2018.`
     );
 
-    // Pre-seed items from each HIRADC recommendation
+    // Pre-seed items from each IBPR recommendation
     setPlanItems(
       selected.map((h) =>
         recalcPlanItem({
@@ -930,7 +931,7 @@ export function K3InvestmentModule({
     );
 
     const ibprPlans = plans.filter(
-      (p) => p.sumberKebutuhan === 'IBPR/HIRADC' || (p.hiradcIds && p.hiradcIds.length > 0)
+      (p) => p.sumberKebutuhan === 'IBPR' || (p.hiradcIds && p.hiradcIds.length > 0)
     );
     const totalInvestasiDariIbpr = ibprPlans.reduce((acc, p) => acc + (p.totalEstimasiAnggaran || 0), 0);
 
@@ -1968,7 +1969,7 @@ export function K3InvestmentModule({
                       type="text"
                       value={realNomorPoSpk}
                       onChange={(e) => setRealNomorPoSpk(e.target.value)}
-                      placeholder="Contoh: SPK/041/PENG/PTP/2026"
+                      placeholder="Contoh: SPK/041/PENG/DEM/2026"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                     />
                   </div>
@@ -2321,7 +2322,7 @@ export function K3InvestmentModule({
                       type="text"
                       value={planNamaProgram}
                       onChange={(e) => setPlanNamaProgram(e.target.value)}
-                      placeholder="Contoh: Pengadaan SCBA & Gas Detector Klorin IPA Teluk Buyung"
+                      placeholder="Contoh: Pengadaan SCBA & Gas Detector Klorin IPA Fasilitas Utama"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                     />
                   </div>
@@ -2333,13 +2334,13 @@ export function K3InvestmentModule({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      2. Dasar Pengajuan & Ketertelusuran IBPR / HIRADC
+                      2. Dasar Pengajuan & Ketertelusuran IBPR
                     </h4>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Pilih sumber kebutuhan; jika bersumber dari IBPR/HIRADC, gunakan tombol AMBIL DATA DARI IBPR untuk sinkronisasi otomatis.
+                      Pilih sumber kebutuhan; jika bersumber dari IBPR, gunakan tombol AMBIL DATA DARI IBPR untuk sinkronisasi otomatis.
                     </p>
                   </div>
-                  {planSumberKebutuhan === 'IBPR/HIRADC' && (
+                  {planSumberKebutuhan === 'IBPR' && (
                     <button
                       type="button"
                       onClick={() => setShowIbprModal(true)}
@@ -2778,7 +2779,7 @@ export function K3InvestmentModule({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-[#0B3A53]">
-                  Integrasi Database IBPR / HIRADC ke Rencana Investasi K3
+                  Integrasi Database IBPR ke Rencana Investasi K3
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Pilih item pengendalian risiko yang membutuhkan pengadaan/anggaran. Item yang bersifat prosedural dapat ditandai Non-Anggaran agar tidak masuk antrean pengadaan.
@@ -3036,7 +3037,7 @@ export function K3InvestmentModule({
                 {formatRupiah(monitoringStats.totalInvestasiDariIbpr)}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                {monitoringStats.ibprPlanCount} usulan terhubung langsung ke register risiko HIRADC
+                {monitoringStats.ibprPlanCount} usulan terhubung langsung ke register risiko IBPR
               </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -3403,7 +3404,7 @@ export function K3InvestmentModule({
               {
                 key: 'traceability' as const,
                 title: '3. Matriks Ketertelusuran IBPR → Rencana → Realisasi',
-                desc: 'Audit trail lengkap dari temuan bahaya HIRADC hingga usulan anggaran dan realisasi pengadaannya.',
+                desc: 'Audit trail lengkap dari temuan bahaya IBPR hingga usulan anggaran dan realisasi pengadaannya.',
                 count: `${hiradcAssessments.length} item IBPR`,
               },
               {
@@ -3471,7 +3472,7 @@ export function K3InvestmentModule({
                   Pratinjau Matriks Ketertelusuran IBPR → Rencana → Realisasi
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Perumda Air Minum Tirta Patriot • Ringkasan keterhubungan identifikasi bahaya dan pengendalian investasi K3.
+                  {APP_CONFIG.defaultCompanyName} • Ringkasan keterhubungan identifikasi bahaya dan pengendalian investasi K3.
                 </p>
               </div>
               <button

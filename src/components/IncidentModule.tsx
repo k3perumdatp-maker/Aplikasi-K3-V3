@@ -1,7 +1,9 @@
+import { APP_CONFIG } from '../config/appConfig';
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Camera,
+  Edit3,
   FileSpreadsheet,
   FileText,
   Plus,
@@ -42,6 +44,7 @@ interface IncidentModuleProps {
       penanggungJawab: string;
       targetSelesai: string;
       tingkatRisiko: string;
+      fotoDataUrl?: string;
     }
   ) => Promise<void>;
   onDeleteIncident: (id: string) => Promise<void>;
@@ -107,7 +110,7 @@ export function IncidentModule({
     try {
       const bagMeta = masterData.bagian.find((b) => b.kodeBagian === kodeBagian);
       const areaMeta = masterData.area.find((a) => a.kodeArea === kodeArea);
-      const noLaporan = `PTP/K3/KEJ/${tanggal.slice(0, 7).replace('-', '/')}/${String(incidents.length + 1).padStart(3, '0')}`;
+      const noLaporan = `DEM/K3/KEJ/${tanggal.slice(0, 7).replace('-', '/')}/${String(incidents.length + 1).padStart(3, '0')}`;
       const isAccident = jenisKejadian === 'Kecelakaan Kerja';
 
       await onCreateIncident({
@@ -196,7 +199,7 @@ export function IncidentModule({
     ]);
     if (mode === 'csv') exportToCsv('Laporan_Kejadian_K3.csv', headers, rows);
     else if (mode === 'xlsx') exportSingleModuleExcel('Laporan_Kejadian_K3.xlsx', 'Pelaporan K3', headers, rows);
-    else exportSingleModulePdf('Laporan_Kejadian_K3.pdf', 'Rekap Pelaporan Kejadian & Insiden K3', 'Perumda Air Minum Tirta Patriot', headers, rows);
+    else exportSingleModulePdf('Laporan_Kejadian_K3.pdf', 'Rekap Pelaporan Kejadian & Insiden K3', APP_CONFIG.appName, headers, rows);
   };
 
   return (
@@ -335,7 +338,12 @@ export function IncidentModule({
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} className="hidden" />
               </label>
               {fotoDataUrl && (
-                <img src={fotoDataUrl} alt="Foto kejadian" className="h-14 rounded border border-slate-200 object-cover" />
+                <div className="relative">
+                  <img src={fotoDataUrl} alt="Foto kejadian" className="h-14 rounded border border-slate-200 object-cover" />
+                  <button type="button" onClick={() => setFotoDataUrl('')} className="absolute -right-2 -top-2 rounded-full bg-red-600 p-1 text-white" title="Hapus foto">
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               )}
               <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={autoCapa} onChange={(e) => setAutoCapa(e.target.checked)} />
@@ -433,7 +441,7 @@ export function IncidentModule({
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap space-x-2">
                     <button type="button" onClick={() => setEditItem(r)} className="text-[#0B3A53] font-medium hover:underline cursor-pointer">
-                      Kelola
+                      <Edit3 className="w-3.5 h-3.5 inline mr-1" />Edit
                     </button>
                     {canEdit && r.statusTL !== 'Closed' && (
                       <button
@@ -464,7 +472,7 @@ export function IncidentModule({
                         <Send className="w-3 h-3" /> CAPA
                       </button>
                     )}
-                    {isAdmin && r.source === 'cloud' && (
+                    {isAdmin && (
                       <button type="button" onClick={() => onDeleteIncident(r.id)} className="text-red-600 hover:text-red-800 cursor-pointer">
                         <Trash2 className="w-3.5 h-3.5 inline" />
                       </button>
@@ -499,7 +507,39 @@ export function IncidentModule({
             </div>
 
             {editItem.fotoDataUrl && (
-              <img src={editItem.fotoDataUrl} alt="Bukti foto kejadian" className="w-full max-h-52 object-contain rounded-lg border border-slate-200" />
+              <div className="relative">
+                <img src={editItem.fotoDataUrl} alt="Bukti foto kejadian" className="w-full max-h-52 object-contain rounded-lg border border-slate-200" />
+                <button
+                  type="button"
+                  onClick={() => setEditItem({ ...editItem, fotoDataUrl: undefined })}
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] text-white"
+                >
+                  <Trash2 className="h-3 w-3" /> Hapus Foto
+                </button>
+              </div>
+            )}
+            {canEdit && (
+              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-700 cursor-pointer">
+                <Camera className="h-4 w-4 text-[#0B3A53]" />
+                <span>{editItem.fotoDataUrl ? 'Ganti Foto Bukti' : 'Unggah Foto Bukti'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const dataUrl = await compressImageToDataUrl(file);
+                      setEditItem({ ...editItem, fotoDataUrl: dataUrl });
+                    } catch (err) {
+                      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunggah foto.');
+                    } finally {
+                      e.target.value = '';
+                    }
+                  }}
+                  className="hidden"
+                />
+              </label>
             )}
 
             <div className="bg-slate-50 rounded-lg p-3 space-y-1">
@@ -547,6 +587,7 @@ export function IncidentModule({
                       penanggungJawab: editItem.penanggungJawab,
                       targetSelesai: editItem.targetSelesai,
                       tingkatRisiko: editItem.tingkatRisiko,
+                      fotoDataUrl: editItem.fotoDataUrl,
                     });
                     setEditItem(null);
                   }}

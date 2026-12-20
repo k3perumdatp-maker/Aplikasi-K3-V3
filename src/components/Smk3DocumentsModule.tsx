@@ -1,18 +1,23 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { APP_CONFIG } from '../config/appConfig';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
   Edit3,
+  Download,
+  Eye,
   FileSpreadsheet,
   FileText,
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import type { Smk3DocCategory, Smk3Document } from '../types/k3';
+import type { DigitalDocumentAttachment, Smk3DocCategory, Smk3Document } from '../types/k3';
 import { exportSingleModuleExcel, exportSingleModulePdf } from '../utils/exportUtils';
+import { compressImageToDataUrl } from '../utils/imageUtils';
 
 interface Smk3DocumentsModuleProps {
   documents: Smk3Document[];
@@ -49,6 +54,10 @@ export function Smk3DocumentsModule({
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState<Smk3Document | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [createDocs, setCreateDocs] = useState<DigitalDocumentAttachment[]>([]);
+  const [previewDoc, setPreviewDoc] = useState<DigitalDocumentAttachment | null>(null);
+  const [uploadError, setUploadError] = useState('');
+  const smk3FileRef = useRef<HTMLInputElement>(null);
 
   // Create form states
   const [kodeDokumen, setKodeDokumen] = useState('');
@@ -84,6 +93,55 @@ export function Smk3DocumentsModule({
       .sort((a, b) => a.kodeDokumen.localeCompare(b.kodeDokumen));
   }, [documents, selectedCategory, search]);
 
+  const handleDocumentUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    target: 'create' | 'edit'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError('');
+    try {
+      const currentDocs =
+        target === 'create' ? createDocs : (editItem?.dokumenDigital || []);
+      if (currentDocs.length >= 4) {
+        throw new Error('Maksimal 4 dokumen digital per dokumen SMK3.');
+      }
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        throw new Error('Gunakan file PDF, JPG, PNG, atau WEBP.');
+      }
+
+      let dataUrl: string;
+      if (file.type.startsWith('image/')) {
+        dataUrl = await compressImageToDataUrl(file, 900, 185000);
+      } else {
+        if (file.size > 100 * 1024) {
+          throw new Error('Ukuran PDF maksimal 100 KB untuk penyimpanan langsung.');
+        }
+        dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Gagal membaca berkas dokumen.'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      const attachment: DigitalDocumentAttachment = {
+        id: `smk3_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        namaFile: file.name,
+        mimeType: file.type,
+        ukuranBytes: file.size,
+        dataUrl,
+        uploadedAt: new Date().toISOString().slice(0, 10),
+      };
+      if (target === 'create') setCreateDocs((prev) => [...prev, attachment]);
+      else if (editItem) setEditItem({ ...editItem, dokumenDigital: [...currentDocs, attachment] });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Gagal mengunggah dokumen.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!kodeDokumen.trim() || !judul.trim()) return;
@@ -101,11 +159,13 @@ export function Smk3DocumentsModule({
         statusDokumen: masaBerlaku < todayIso ? 'Kedaluwarsa' : 'Berlaku',
         penanggungJawab: penanggungJawab.trim() || undefined,
         ringkasan: ringkasan.trim() || undefined,
+        dokumenDigital: createDocs,
       });
       setShowForm(false);
       setKodeDokumen('');
       setJudul('');
       setRingkasan('');
+      setCreateDocs([]);
     } finally {
       setSubmitting(false);
     }
@@ -127,6 +187,7 @@ export function Smk3DocumentsModule({
         statusDokumen: editItem.statusDokumen,
         penanggungJawab: editItem.penanggungJawab,
         ringkasan: editItem.ringkasan,
+        dokumenDigital: editItem.dokumenDigital || [],
       });
       setEditItem(null);
     } finally {
@@ -165,7 +226,7 @@ export function Smk3DocumentsModule({
       exportSingleModulePdf(
         'Daftar_Induk_Dokumen_SMK3.pdf',
         'Daftar Induk Dokumen Terkendali SMK3',
-        'Perumda Air Minum Tirta Patriot',
+        APP_CONFIG.appName,
         headers,
         rows
       );
@@ -203,7 +264,7 @@ export function Smk3DocumentsModule({
           >
             <FileText className="w-3.5 h-3.5 text-red-700" /> PDF
           </button>
-          {canVerify && (
+          {(canVerify || isAdmin) && (
             <button
               type="button"
               onClick={() => setShowForm((s) => !s)}
@@ -229,7 +290,7 @@ export function Smk3DocumentsModule({
                 required
                 value={kodeDokumen}
                 onChange={(e) => setKodeDokumen(e.target.value)}
-                placeholder="SOP-PTP-K3-015"
+                placeholder="SOP-DEM-K3-015"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono"
               />
             </label>
@@ -326,6 +387,39 @@ export function Smk3DocumentsModule({
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </label>
+            <div className="block sm:col-span-3 space-y-2">
+              <span className="font-semibold text-slate-700">Unggah Dokumen Digital</span>
+              <input
+                ref={smk3FileRef}
+                type="file"
+                accept=".pdf,image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleDocumentUpload(e, 'create')}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => smk3FileRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 hover:bg-slate-50"
+              >
+                <Upload className="h-4 w-4" /> Pilih PDF/Gambar
+              </button>
+              {uploadError && <p className="text-red-600">{uploadError}</p>}
+              {createDocs.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {createDocs.map((doc) => (
+                    <div key={doc.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
+                      <span className="max-w-48 truncate">{doc.namaFile}</span>
+                      <button type="button" onClick={() => setPreviewDoc(doc)} className="text-[#0B3A53]" title="Pratinjau">
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                      <button type="button" onClick={() => setCreateDocs((prev) => prev.filter((item) => item.id !== doc.id))} className="text-red-600" title="Hapus lampiran">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button
@@ -452,22 +546,33 @@ export function Smk3DocumentsModule({
                       </span>
                     </td>
                     <td className="px-4 py-3 align-top text-right whitespace-nowrap space-x-2">
+                      {(d.dokumenDigital?.length || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(d.dokumenDigital![0])}
+                          className="text-[#0B3A53] font-medium hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          title="Pratinjau dokumen pertama"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Dokumen
+                        </button>
+                      )}
                       {canVerify && (
                         <button
                           type="button"
                           onClick={() => setEditItem({ ...d })}
                           className="text-[#0B3A53] font-medium hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Edit3 className="w-3.5 h-3.5" /> Revisi
+                          <Edit3 className="w-3.5 h-3.5" /> Edit
                         </button>
                       )}
-                      {isAdmin && d.source === 'cloud' && (
+                      {isAdmin && (
                         <button
                           type="button"
                           onClick={() => onDelete(d.id)}
-                          className="text-red-600 hover:text-red-800 cursor-pointer"
+                          className="text-red-600 hover:text-red-800 inline-flex items-center gap-1 cursor-pointer"
+                          title="Hapus dokumen dari database"
                         >
-                          <Trash2 className="w-3.5 h-3.5 inline" />
+                          <Trash2 className="w-3.5 h-3.5" /> Hapus
                         </button>
                       )}
                     </td>
@@ -495,6 +600,29 @@ export function Smk3DocumentsModule({
               <button type="button" onClick={() => setEditItem(null)} className="text-slate-400 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Kode Dokumen</span>
+                <input
+                  type="text"
+                  value={editItem.kodeDokumen}
+                  onChange={(e) => setEditItem({ ...editItem, kodeDokumen: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Kategori</span>
+                <select
+                  value={editItem.kategori}
+                  onChange={(e) => setEditItem({ ...editItem, kategori: e.target.value as Smk3DocCategory })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                >
+                  {CATEGORIES.map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
+              </label>
             </div>
             <label className="block space-y-1">
               <span className="font-semibold text-slate-700">Judul Dokumen</span>
@@ -549,6 +677,26 @@ export function Smk3DocumentsModule({
                 />
               </label>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Tanggal Terbit</span>
+                <input
+                  type="date"
+                  value={editItem.tanggalTerbit}
+                  onChange={(e) => setEditItem({ ...editItem, tanggalTerbit: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Penanggung Jawab / PIC</span>
+                <input
+                  type="text"
+                  value={editItem.penanggungJawab || ''}
+                  onChange={(e) => setEditItem({ ...editItem, penanggungJawab: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </label>
+            </div>
             <label className="block space-y-1">
               <span className="font-semibold text-slate-700">Distribusi Unit Kerja</span>
               <input
@@ -558,6 +706,45 @@ export function Smk3DocumentsModule({
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">Ringkasan / Keterangan</span>
+              <textarea
+                rows={3}
+                value={editItem.ringkasan || ''}
+                onChange={(e) => setEditItem({ ...editItem, ringkasan: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <div className="space-y-2">
+              <span className="font-semibold text-slate-700">Lampiran Dokumen</span>
+              <input
+                type="file"
+                accept=".pdf,image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleDocumentUpload(e, 'edit')}
+                className="block w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+              {uploadError && <p className="text-red-600">{uploadError}</p>}
+              {(editItem.dokumenDigital?.length || 0) > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {editItem.dokumenDigital!.map((doc) => (
+                    <div key={doc.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
+                      <span className="max-w-48 truncate">{doc.namaFile}</span>
+                      <button type="button" onClick={() => setPreviewDoc(doc)} className="text-[#0B3A53]" title="Pratinjau">
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditItem({ ...editItem, dokumenDigital: (editItem.dokumenDigital || []).filter((item) => item.id !== doc.id) })}
+                        className="text-red-600"
+                        title="Hapus lampiran"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button
                 type="button"
@@ -574,6 +761,36 @@ export function Smk3DocumentsModule({
               >
                 Simpan Revisi
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {previewDoc && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-5xl w-full h-[85vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#0B3A53] truncate">{previewDoc.namaFile}</p>
+                <p className="text-[11px] text-slate-500">{previewDoc.mimeType}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a href={previewDoc.dataUrl} download={previewDoc.namaFile} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
+                  <Download className="h-3.5 w-3.5" /> Unduh
+                </a>
+                <button type="button" onClick={() => setPreviewDoc(null)} className="text-slate-500">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-100 p-3">
+              {previewDoc.mimeType === 'application/pdf' ? (
+                <iframe title={previewDoc.namaFile} src={previewDoc.dataUrl} className="h-full w-full rounded border-0" />
+              ) : (
+                <div className="h-full overflow-auto flex items-center justify-center">
+                  <img src={previewDoc.dataUrl} alt={previewDoc.namaFile} className="max-h-full max-w-full object-contain" />
+                </div>
+              )}
             </div>
           </div>
         </div>

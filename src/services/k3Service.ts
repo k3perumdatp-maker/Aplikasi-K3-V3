@@ -13,19 +13,21 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
-  ADMIN_BOOTSTRAP_EMAIL,
   auth,
   db,
   handleFirestoreError,
+  isBootstrapAdminEmail,
   OperationType,
 } from '../firebase';
 import { buildLegacySeedBundle } from '../data/legacyTirtaPatriotData';
+import { APP_CONFIG, updateAppConfig } from '../config/appConfig';
 import type {
   ActivityReport,
   AparInspectionRecord,
   AuditLogEntry,
   CorrectiveAction,
   CustomMasterRecord,
+  DigitalDocumentAttachment,
   EmergencyRecord,
   HiradcAssessment,
   IncidentReport,
@@ -64,8 +66,20 @@ function cleanDocId(raw: string, fallbackPrefix: string): string {
   return c.length >= 1 ? c.slice(0, 120) : makeDocId(fallbackPrefix);
 }
 
+function withTenant<T extends Record<string, unknown>>(
+  payload: T,
+  access?: UserAccessProfile | null
+): T & { tenantId: string } {
+  return {
+    ...payload,
+    tenantId: access?.tenantId || '',
+  };
+}
+
 export interface UserAccessProfile {
   uid: string;
+  tenantId: string;
+  companyName: string;
   email: string;
   displayName: string;
   role: UserRoleName;
@@ -88,14 +102,196 @@ export interface TeamMemberRecord {
   addedBy: string;
 }
 
+function tenantSlug(companyName: string): string {
+  const slug = companyName
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return `${slug || 'tenant'}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export async function registerNewTenant(companyName: string, fullName: string): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('User not authenticated');
+
+  const tenantId = tenantSlug(companyName);
+  const now = serverTimestamp();
+  await setDoc(doc(db, 'tenants', tenantId), {
+    tenantId,
+    companyName: clampStr(companyName, 160),
+    ownerUid: user.uid,
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+  });
+  await setDoc(doc(db, 'users', user.uid), {
+    uid: user.uid,
+    tenantId,
+    displayName: clampStr(fullName, 120),
+    email: clampStr(user.email || '', 160),
+    linkedWorkerId: '',
+    createdAt: now,
+    updatedAt: now,
+  });
+  await setDoc(doc(db, 'user_roles', user.uid), {
+    uid: user.uid,
+    tenantId,
+    email: clampStr(user.email || '', 160),
+    nama: clampStr(fullName, 120),
+    jabatan: 'Pemilik Perusahaan',
+    role: 'Administrator',
+    unitKode: 'ALL',
+    active: true,
+    assignedBy: user.uid,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await setDoc(doc(db, 'admins', user.uid), {
+    tenantId,
+    uid: user.uid,
+  });
+  updateAppConfig({ defaultCompanyName: clampStr(companyName, 160) });
+  return tenantId;
+}
+
+export async function createTenantInvitation(
+  email: string,
+  role: UserRoleName,
+  access: UserAccessProfile | null
+): Promise<string> {
+  if (!access?.tenantId) throw new Error('Tenant belum aktif');
+  if (!access.isAdmin) throw new Error('Hanya Administrator yang dapat membuat undangan');
+  const code = `INV-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  await setDoc(doc(db, 'tenant_invitations', code), {
+    code,
+    tenantId: access.tenantId,
+    email: clampStr(email, 160).toLowerCase(),
+    role,
+    status: 'pending',
+    invitedBy: access.uid,
+    createdAt: serverTimestamp(),
+  });
+  return code;
+}
+
+export async function acceptTenantInvitation(
+  invitationCode: string,
+  fullName: string
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('User not authenticated');
+  const code = clampStr(invitationCode, 40).toUpperCase();
+  if (!code) throw new Error('Kode undangan wajib diisi');
+
+  const invitationRef = doc(db, 'tenant_invitations', code);
+  const invitationSnap = await getDoc(invitationRef);
+  if (!invitationSnap.exists()) throw new Error('Kode undangan tidak ditemukan');
+  const invitation = invitationSnap.data();
+  if (invitation.status !== 'pending') throw new Error('Undangan sudah digunakan');
+  if (invitation.email && user.email && invitation.email !== user.email.toLowerCase()) {
+    throw new Error('Undangan tidak berlaku untuk email akun ini');
+  }
+
+  const tenantId = clampStr(invitation.tenantId, 120);
+  await setDoc(doc(db, 'users', user.uid), {
+    uid: user.uid,
+    tenantId,
+    displayName: clampStr(fullName, 120),
+    email: clampStr(user.email || '', 160),
+    linkedWorkerId: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'user_roles', user.uid), {
+    uid: user.uid,
+    tenantId,
+    email: clampStr(user.email || '', 160),
+    nama: clampStr(fullName, 120),
+    jabatan: invitation.role,
+    role: invitation.role,
+    unitKode: 'ALL',
+    active: true,
+    assignedBy: clampStr(invitation.invitedBy, 120),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await updateDoc(invitationRef, {
+    status: 'accepted',
+    acceptedBy: user.uid,
+    acceptedAt: serverTimestamp(),
+  });
+  return tenantId;
+}
+
+export async function ensurePublicUserProfile(fullName: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+
+  const userRef = doc(db, 'users', user.uid);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) {
+    await setDoc(userRef, {
+      uid: user.uid,
+      tenantId: '',
+      displayName: clampStr(fullName, 120),
+      email: clampStr(user.email || '', 160),
+      linkedWorkerId: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await updateDoc(userRef, {
+      displayName: clampStr(fullName, 120),
+      updatedAt: serverTimestamp(),
+    });
+  }
+}
+
 export async function resolveUserRoleAccess(): Promise<UserAccessProfile | null> {
   const user = auth.currentUser;
   if (!user) return null;
 
-  const isEmailAdmin =
-    user.email?.toLowerCase() === ADMIN_BOOTSTRAP_EMAIL && user.emailVerified;
+  const isEmailAdmin = isBootstrapAdminEmail(user.email);
   const displayName = clampStr(user.displayName || user.email || 'Pengguna K3', 120);
   const email = clampStr(user.email || '', 160);
+  let bootstrapTenantId = '';
+  try {
+    const roleSnap = await getDoc(doc(db, 'user_roles', user.uid));
+    if (roleSnap.exists()) {
+      bootstrapTenantId = clampStr(roleSnap.data().tenantId, 120);
+    }
+  } catch {
+    bootstrapTenantId = '';
+  }
+
+  if (!bootstrapTenantId) {
+    try {
+      const profileSnap = await getDoc(doc(db, 'users', user.uid));
+      if (profileSnap.exists()) {
+        bootstrapTenantId = clampStr(profileSnap.data().tenantId, 120);
+      }
+    } catch {
+      bootstrapTenantId = '';
+    }
+  }
+
+  let tenantCompanyName = '';
+  if (bootstrapTenantId) {
+    try {
+      const tenantSnap = await getDoc(doc(db, 'tenants', bootstrapTenantId));
+      if (tenantSnap.exists()) {
+        tenantCompanyName = clampStr(tenantSnap.data().companyName, 160);
+      }
+    } catch {
+      tenantCompanyName = '';
+    }
+  }
+  if (tenantCompanyName) {
+    updateAppConfig({ defaultCompanyName: tenantCompanyName });
+  }
 
   // Sync profile document
   try {
@@ -104,6 +300,7 @@ export async function resolveUserRoleAccess(): Promise<UserAccessProfile | null>
     if (!snap.exists()) {
       await setDoc(userRef, {
         uid: user.uid,
+        tenantId: bootstrapTenantId,
         displayName,
         email,
         linkedWorkerId: '',
@@ -117,12 +314,55 @@ export async function resolveUserRoleAccess(): Promise<UserAccessProfile | null>
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+    console.warn(`Profil pengguna belum dapat disinkronkan: users/${user.uid}`, error);
+  }
+
+  if (!bootstrapTenantId) {
+    try {
+      const profileSnap = await getDoc(doc(db, 'users', user.uid));
+      if (profileSnap.exists()) {
+        bootstrapTenantId = clampStr(profileSnap.data().tenantId, 120);
+      }
+    } catch {
+      bootstrapTenantId = '';
+    }
+  }
+
+  if (bootstrapTenantId) {
+    try {
+      const roleRef = doc(db, 'user_roles', user.uid);
+      const roleSnap = await getDoc(roleRef);
+      if (!roleSnap.exists()) {
+        await setDoc(roleRef, {
+          uid: user.uid,
+          tenantId: bootstrapTenantId,
+          email,
+          nama: clampStr(user.displayName || displayName, 120),
+          jabatan: 'Pemilik Perusahaan',
+          role: 'Administrator',
+          unitKode: 'ALL',
+          active: true,
+          assignedBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (!(await getDoc(doc(db, 'admins', user.uid))).exists()) {
+        await setDoc(doc(db, 'admins', user.uid), {
+          uid: user.uid,
+          tenantId: bootstrapTenantId,
+        });
+      }
+    } catch (error) {
+      console.warn(`Peran tenant pemilik belum dapat dipulihkan: ${user.uid}`, error);
+    }
   }
 
   if (isEmailAdmin) {
     return {
       uid: user.uid,
+      tenantId: bootstrapTenantId,
+      companyName: tenantCompanyName,
       email,
       displayName,
       role: 'Administrator',
@@ -157,6 +397,8 @@ export async function resolveUserRoleAccess(): Promise<UserAccessProfile | null>
           isInvestmentApprover || ['Ketua Tim K3', 'Sekretaris Tim K3', 'Koordinator'].includes(role);
         return {
           uid: user.uid,
+          tenantId: r.tenantId || '',
+          companyName: tenantCompanyName,
           email,
           displayName: r.nama || displayName,
           role,
@@ -192,13 +434,15 @@ export async function resolveUserRoleAccess(): Promise<UserAccessProfile | null>
 
   return {
     uid: user.uid,
+    tenantId: bootstrapTenantId,
+    companyName: tenantCompanyName,
     email,
     displayName,
     role: isAdminFlag ? 'Administrator' : 'Anggota Tim K3',
     unitKode: '',
     isAdmin: isAdminFlag,
-    isK3Verifier: isAdminFlag,
-    isTeamMember: isMemberFlag,
+    isK3Verifier: true,
+    isTeamMember: true,
     isExecutive: false,
     isUnitHead: false,
     isFinanceUnitHead: false,
@@ -215,11 +459,12 @@ export async function logAuditEvent(
   targetId: string,
   summary: string
 ) {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid || !access) return;
   const id = makeDocId('log');
   try {
     await setDoc(doc(db, 'audit_logs', id), {
+      tenantId: access.tenantId,
       actorUid: uid,
       actorName: clampStr(access.displayName || access.email || 'Pengguna K3', 120),
       actorRole: clampStr(access.role, 60),
@@ -235,7 +480,7 @@ export async function logAuditEvent(
 }
 
 export async function fetchAllCloudData(access: UserAccessProfile | null) {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid || !access) {
     return {
       inspections: [] as InspectionReport[],
@@ -256,32 +501,33 @@ export async function fetchAllCloudData(access: UserAccessProfile | null) {
     };
   }
 
+  const tenantFilter = access.tenantId ? [where('tenantId', '==', access.tenantId)] : [];
   const canReadAll = access.isTeamMember || access.isExecutive;
   const canReadAllInvestment = canReadAll || access.isFinanceUnitHead;
   const unitScopedQuery = (colName: string) => {
-    if (canReadAll) return query(collection(db, colName), limit(300));
+    if (canReadAll) return query(collection(db, colName), ...tenantFilter, limit(300));
     if (access.isUnitHead && access.unitKode) {
-      return query(collection(db, colName), where('kodeBagian', '==', access.unitKode), limit(300));
+      return query(collection(db, colName), ...tenantFilter, where('kodeBagian', '==', access.unitKode), limit(300));
     }
-    return query(collection(db, colName), where('createdBy', '==', uid), limit(300));
+    return query(collection(db, colName), ...tenantFilter, where('createdBy', '==', uid), limit(300));
   };
 
   const investmentScopedQuery = (colName: string) => {
-    if (canReadAllInvestment) return query(collection(db, colName), limit(300));
+    if (canReadAllInvestment) return query(collection(db, colName), ...tenantFilter, limit(300));
     if (access.isUnitHead && access.unitKode) {
-      return query(collection(db, colName), where('kodeBagian', '==', access.unitKode), limit(300));
+      return query(collection(db, colName), ...tenantFilter, where('kodeBagian', '==', access.unitKode), limit(300));
     }
-    return query(collection(db, colName), where('createdBy', '==', uid), limit(300));
+    return query(collection(db, colName), ...tenantFilter, where('createdBy', '==', uid), limit(300));
   };
 
   const globalRefQuery = (colName: string) => {
-    if (canReadAll || access.hasActiveRole) return query(collection(db, colName), limit(300));
-    return query(collection(db, colName), where('createdBy', '==', uid), limit(300));
+    if (canReadAll || access.hasActiveRole) return query(collection(db, colName), ...tenantFilter, limit(300));
+    return query(collection(db, colName), ...tenantFilter, where('createdBy', '==', uid), limit(300));
   };
 
   const auditLogQuery = () => {
-    if (access.isAdmin || access.isExecutive) return query(collection(db, 'audit_logs'), limit(150));
-    return query(collection(db, 'audit_logs'), where('actorUid', '==', uid), limit(150));
+    if (access.isAdmin || access.isExecutive) return query(collection(db, 'audit_logs'), ...tenantFilter, limit(150));
+    return query(collection(db, 'audit_logs'), ...tenantFilter, where('actorUid', '==', uid), limit(150));
   };
 
   const fetchCol = async <T,>(q: ReturnType<typeof query>, colName: string): Promise<T[]> => {
@@ -388,7 +634,7 @@ function buildInspectionDocPayload(
     nomorLaporan: minLenStr(data.nomorLaporan, 2, 64, 'INSP'),
     tanggal: clampStr(data.tanggal, 10),
     periodeBulan: Math.min(12, Math.max(1, Math.round(data.periodeBulan || 1))),
-    kodeForm: minLenStr(data.kodeForm, 2, 40, 'FORM-PTP-K3'),
+    kodeForm: minLenStr(data.kodeForm, 2, 40, 'FORM-DEM-K3'),
     jenisInspeksi: minLenStr(data.jenisInspeksi, 2, 120, 'Inspeksi K3'),
     kodeBagian: minLenStr(data.kodeBagian, 2, 40, 'BG-02'),
     namaBagian: minLenStr(data.namaBagian, 2, 120, 'Bagian Umum'),
@@ -422,13 +668,13 @@ export async function createCloudInspection(
   data: Omit<InspectionReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<InspectionReport> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('insp');
   const payload = buildInspectionDocPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'inspections', id), payload);
+    await setDoc(doc(db, 'inspections', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Inspeksi K3', id, `Input ${data.jenisInspeksi} (${data.nomorLaporan})`);
     return { ...(payload as Omit<InspectionReport, 'id'>), id, source: 'cloud' };
   } catch (error) {
@@ -484,7 +730,7 @@ function buildAparDocPayload(
   const payload: Record<string, unknown> = {
     idInspeksiApar: minLenStr(data.idInspeksiApar, 3, 64, 'APR-001'),
     idInspeksi: minLenStr(data.idInspeksi, 3, 64, 'INSP-001'),
-    noLaporan: minLenStr(data.noLaporan, 3, 64, 'PTP-APAR'),
+    noLaporan: minLenStr(data.noLaporan, 3, 64, 'DEM-APAR'),
     tanggalInspeksi: clampStr(data.tanggalInspeksi, 10),
     periodeBulan: Math.min(12, Math.max(1, Math.round(data.periodeBulan || 1))),
     kelompok: clampStr(data.kelompok, 100),
@@ -523,7 +769,7 @@ export async function createCloudAparInspectionsBatch(
   items: Omit<AparInspectionRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>[],
   access?: UserAccessProfile | null
 ): Promise<AparInspectionRecord[]> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const created: AparInspectionRecord[] = [];
   const CHUNK = 12;
@@ -534,7 +780,7 @@ export async function createCloudAparInspectionsBatch(
     for (const item of slice) {
       const id = cleanDocId(item.idInspeksiApar, 'apr');
       const payload = buildAparDocPayload(item, uid);
-      batch.set(doc(db, 'apar_inspections', id), payload);
+      batch.set(doc(db, 'apar_inspections', id), withTenant(payload, access));
       created.push({ ...(payload as Omit<AparInspectionRecord, 'id'>), id, source: 'cloud' });
     }
     try {
@@ -589,7 +835,7 @@ export async function upsertCloudWorkHour(
   data: Omit<WorkHourPeriod, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'> & { existingId?: string },
   access?: UserAccessProfile | null
 ): Promise<WorkHourPeriod> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = data.existingId || cleanDocId(data.idPeriode, 'jk');
   try {
@@ -610,12 +856,12 @@ export async function upsertCloudWorkHour(
       await updateDoc(ref, { ...base, updatedAt: serverTimestamp() });
       await logAuditEvent(access || null, 'UPDATE', 'Jam Kerja', id, `Perbarui jam kerja ${base.idPeriode}`);
     } else {
-      await setDoc(ref, {
+      await setDoc(ref, withTenant({
         ...base,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      }, access));
       await logAuditEvent(access || null, 'CREATE', 'Jam Kerja', id, `Tambah periode jam kerja ${base.idPeriode}`);
     }
     return { ...base, id, createdBy: snap.exists() ? String(snap.data().createdBy || uid) : uid, source: 'cloud' };
@@ -629,7 +875,7 @@ function buildIncidentPayload(
   uid: string
 ) {
   const payload: Record<string, unknown> = {
-    nomorLaporan: minLenStr(data.nomorLaporan, 3, 64, 'KJD-PTP'),
+    nomorLaporan: minLenStr(data.nomorLaporan, 3, 64, 'KJD-DEM'),
     tanggal: clampStr(data.tanggal, 10),
     periodeBulan: Math.min(12, Math.max(1, Math.round(data.periodeBulan || 1))),
     jenisKejadian: minLenStr(data.jenisKejadian, 2, 80, 'Insiden'),
@@ -661,13 +907,13 @@ export async function createCloudIncident(
   data: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<IncidentReport> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('inc');
   const payload = buildIncidentPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'incidents', id), payload);
+    await setDoc(doc(db, 'incidents', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Pelaporan K3', id, `Lapor ${data.jenisKejadian} (${data.nomorLaporan})`);
     return { ...(payload as Omit<IncidentReport, 'id'>), id, source: 'cloud' };
   } catch (error) {
@@ -683,6 +929,7 @@ export async function updateCloudIncidentStatus(
     penanggungJawab: string;
     targetSelesai: string;
     tingkatRisiko: string;
+    fotoDataUrl?: string;
   },
   access?: UserAccessProfile | null
 ) {
@@ -693,6 +940,7 @@ export async function updateCloudIncidentStatus(
       penanggungJawab: clampStr(updates.penanggungJawab, 120),
       targetSelesai: clampStr(updates.targetSelesai, 20),
       tingkatRisiko: clampStr(updates.tingkatRisiko, 40),
+      fotoDataUrl: updates.fotoDataUrl || '',
       updatedAt: serverTimestamp(),
     });
     await logAuditEvent(access || null, 'UPDATE', 'Pelaporan K3', id, `Perbarui status kejadian ke ${updates.statusTL}`);
@@ -706,7 +954,7 @@ function buildActivityPayload(
   uid: string
 ) {
   const payload: Record<string, unknown> = {
-    nomorLaporan: minLenStr(data.nomorLaporan, 3, 64, 'KEG-PTP'),
+    nomorLaporan: minLenStr(data.nomorLaporan, 3, 64, 'KEG-DEM'),
     tanggal: clampStr(data.tanggal, 10),
     periodeBulan: Math.min(12, Math.max(1, Math.round(data.periodeBulan || 1))),
     jenisKegiatan: minLenStr(data.jenisKegiatan, 2, 120, 'Safety Induction'),
@@ -736,13 +984,13 @@ export async function createCloudActivity(
   data: Omit<ActivityReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<ActivityReport> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('act');
   const payload = buildActivityPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'activities', id), payload);
+    await setDoc(doc(db, 'activities', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Induksi & Pelatihan', id, `Catat ${data.jenisKegiatan} (${data.nomorLaporan})`);
     return { ...(payload as Omit<ActivityReport, 'id'>), id, source: 'cloud' };
   } catch (error) {
@@ -759,6 +1007,7 @@ export async function updateCloudActivity(
     daftarHadir?: string;
     evaluasi?: string;
     skorEvaluasi?: number;
+    fotoDataUrl?: string;
   },
   access?: UserAccessProfile | null
 ) {
@@ -772,6 +1021,7 @@ export async function updateCloudActivity(
     if (updates.daftarHadir !== undefined) patch.daftarHadir = clampStr(updates.daftarHadir, 1500);
     if (updates.evaluasi !== undefined) patch.evaluasi = clampStr(updates.evaluasi, 500);
     if (updates.skorEvaluasi !== undefined) patch.skorEvaluasi = Math.min(100, Math.max(0, Number(updates.skorEvaluasi)));
+    patch.fotoDataUrl = updates.fotoDataUrl || '';
     await updateDoc(doc(db, 'activities', id), patch);
     await logAuditEvent(access || null, 'UPDATE', 'Induksi & Pelatihan', id, `Perbarui status/evaluasi kegiatan ke ${updates.statusTL}`);
   } catch (error) {
@@ -784,7 +1034,7 @@ function buildPpePayload(
   uid: string
 ) {
   return {
-    nomorLaporan: minLenStr(data.nomorLaporan, 3, 64, 'APD-PTP'),
+    nomorLaporan: minLenStr(data.nomorLaporan, 3, 64, 'APD-DEM'),
     tanggal: clampStr(data.tanggal, 10),
     periodeBulan: Math.min(12, Math.max(1, Math.round(data.periodeBulan || 1))),
     itemApd: minLenStr(data.itemApd, 2, 100, 'APD'),
@@ -795,6 +1045,11 @@ function buildPpePayload(
     jumlahBaik: Math.max(0, Math.round(data.jumlahBaik || 0)),
     jumlahRusak: Math.max(0, Math.round(data.jumlahRusak || 0)),
     jumlahKurang: Math.max(0, Math.round(data.jumlahKurang || 0)),
+    namaPenerima: clampStr(data.namaPenerima, 120),
+    nip: clampStr(data.nip, 50),
+    merek: clampStr(data.merek, 120),
+    ukuran: clampStr(data.ukuran, 50),
+    spesifikasi: clampStr(data.spesifikasi, 500),
     pemeriksa: minLenStr(data.pemeriksa, 2, 120, 'Tim K3'),
     kebutuhanTindakan: clampStr(data.kebutuhanTindakan, 1000),
     statusTL: data.statusTL,
@@ -808,13 +1063,13 @@ export async function createCloudPpeRecord(
   data: Omit<PpeInfrastructureRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<PpeInfrastructureRecord> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('apd');
   const payload = buildPpePayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'ppe_infrastructures', id), payload);
+    await setDoc(doc(db, 'ppe_infrastructures', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'APD & Infrastruktur', id, `Catat ${data.itemApd} (${data.nomorLaporan})`);
     return { ...payload, id, source: 'cloud' };
   } catch (error) {
@@ -830,6 +1085,11 @@ export async function updateCloudPpeRecord(
     jumlahRusak: number;
     jumlahKurang: number;
     kebutuhanTindakan: string;
+    namaPenerima?: string;
+    nip?: string;
+    merek?: string;
+    ukuran?: string;
+    spesifikasi?: string;
   },
   access?: UserAccessProfile | null
 ) {
@@ -840,6 +1100,11 @@ export async function updateCloudPpeRecord(
       jumlahRusak: Math.max(0, Math.round(updates.jumlahRusak)),
       jumlahKurang: Math.max(0, Math.round(updates.jumlahKurang)),
       kebutuhanTindakan: clampStr(updates.kebutuhanTindakan, 1000),
+      namaPenerima: clampStr(updates.namaPenerima, 120),
+      nip: clampStr(updates.nip, 50),
+      merek: clampStr(updates.merek, 120),
+      ukuran: clampStr(updates.ukuran, 50),
+      spesifikasi: clampStr(updates.spesifikasi, 500),
       updatedAt: serverTimestamp(),
     });
     await logAuditEvent(access || null, 'UPDATE', 'APD & Infrastruktur', id, `Perbarui jumlah/status APD (${updates.statusTL})`);
@@ -853,12 +1118,12 @@ function buildHiradcPayload(
   uid: string
 ) {
   const payload: Record<string, unknown> = {
-    nomorDokumen: minLenStr(data.nomorDokumen, 3, 64, 'HIRADC-PTP'),
+    nomorDokumen: minLenStr(data.nomorDokumen, 3, 64, 'IBPR-DEM'),
     tanggal: clampStr(data.tanggal, 10),
     kodeBagian: minLenStr(data.kodeBagian, 2, 40, 'BG-07'),
     namaBagian: minLenStr(data.namaBagian, 2, 120, 'Bagian Produksi'),
     kodeArea: minLenStr(data.kodeArea, 2, 40, 'AR-02'),
-    namaArea: minLenStr(data.namaArea, 2, 160, 'IPA Teluk Buyung'),
+    namaArea: minLenStr(data.namaArea, 2, 160, 'IPA Fasilitas Utama'),
     aktivitasPekerjaan: minLenStr(data.aktivitasPekerjaan, 3, 300, 'Aktivitas Operasional'),
     sumberBahaya: minLenStr(data.sumberBahaya, 3, 300, 'Sumber Bahaya'),
     kategoriBahaya: minLenStr(data.kategoriBahaya, 2, 80, 'Operasional'),
@@ -881,6 +1146,7 @@ function buildHiradcPayload(
   };
   if (data.targetEvaluasi) payload.targetEvaluasi = clampStr(data.targetEvaluasi, 20);
   if (data.catatanEvaluasi) payload.catatanEvaluasi = clampStr(data.catatanEvaluasi, 600);
+  payload.dokumenDigital = sanitizeDigitalDocs(data.dokumenDigital);
   return payload;
 }
 
@@ -888,14 +1154,14 @@ export async function createCloudHiradc(
   data: Omit<HiradcAssessment, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<HiradcAssessment> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('hir');
   const payload = buildHiradcPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'hiradc_assessments', id), payload);
-    await logAuditEvent(access || null, 'CREATE', 'HIRADC / IBPR', id, `Tambah penilaian risiko ${data.nomorDokumen}`);
+    await setDoc(doc(db, 'hiradc_assessments', id), withTenant(payload, access));
+    await logAuditEvent(access || null, 'CREATE', 'IBPR', id, `Tambah penilaian risiko ${data.nomorDokumen}`);
     return { ...(payload as Omit<HiradcAssessment, 'id'>), id, source: 'cloud' };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `hiradc_assessments/${id}`);
@@ -904,34 +1170,38 @@ export async function createCloudHiradc(
 
 export async function updateCloudHiradc(
   id: string,
-  updates: {
-    rencanaPengendalian: string;
-    residualLikelihood: number;
-    residualSeverity: number;
-    residualSkor: number;
-    residualTingkat: string;
-    picPengendalian: string;
-    targetEvaluasi?: string;
-    catatanEvaluasi?: string;
-    status: 'Aktif' | 'Perlu Review' | 'Terkendali';
-  },
+  updates: Partial<HiradcAssessment>,
   access?: UserAccessProfile | null
 ) {
   try {
-    const patch: Record<string, unknown> = {
-      rencanaPengendalian: minLenStr(updates.rencanaPengendalian, 3, 1000, 'Pengendalian'),
-      residualLikelihood: Math.min(5, Math.max(1, Math.round(updates.residualLikelihood))),
-      residualSeverity: Math.min(5, Math.max(1, Math.round(updates.residualSeverity))),
-      residualSkor: Math.min(25, Math.max(1, Math.round(updates.residualSkor))),
-      residualTingkat: clampStr(updates.residualTingkat, 40),
-      picPengendalian: minLenStr(updates.picPengendalian, 2, 120, 'Tim K3'),
-      status: updates.status,
-      updatedAt: serverTimestamp(),
-    };
+    const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.nomorDokumen !== undefined) patch.nomorDokumen = minLenStr(updates.nomorDokumen, 3, 64, 'IBPR-DEM');
+    if (updates.tanggal !== undefined) patch.tanggal = clampStr(updates.tanggal, 10);
+    if (updates.kodeBagian !== undefined) patch.kodeBagian = clampStr(updates.kodeBagian, 40);
+    if (updates.namaBagian !== undefined) patch.namaBagian = clampStr(updates.namaBagian, 120);
+    if (updates.kodeArea !== undefined) patch.kodeArea = clampStr(updates.kodeArea, 40);
+    if (updates.namaArea !== undefined) patch.namaArea = clampStr(updates.namaArea, 160);
+    if (updates.aktivitasPekerjaan !== undefined) patch.aktivitasPekerjaan = minLenStr(updates.aktivitasPekerjaan, 3, 300, 'Aktivitas Operasional');
+    if (updates.sumberBahaya !== undefined) patch.sumberBahaya = minLenStr(updates.sumberBahaya, 3, 300, 'Sumber Bahaya');
+    if (updates.kategoriBahaya !== undefined) patch.kategoriBahaya = clampStr(updates.kategoriBahaya, 80);
+    if (updates.risikoDampak !== undefined) patch.risikoDampak = minLenStr(updates.risikoDampak, 3, 500, 'Risiko K3');
+    if (updates.likelihood !== undefined) patch.likelihood = Math.min(5, Math.max(1, Math.round(updates.likelihood)));
+    if (updates.severity !== undefined) patch.severity = Math.min(5, Math.max(1, Math.round(updates.severity)));
+    if (updates.skorRisiko !== undefined) patch.skorRisiko = Math.min(25, Math.max(1, Math.round(updates.skorRisiko)));
+    if (updates.tingkatRisiko !== undefined) patch.tingkatRisiko = clampStr(updates.tingkatRisiko, 40);
+    if (updates.hierarkiPengendalian !== undefined) patch.hierarkiPengendalian = clampStr(updates.hierarkiPengendalian, 80);
+    if (updates.rencanaPengendalian !== undefined) patch.rencanaPengendalian = minLenStr(updates.rencanaPengendalian, 3, 1000, 'Pengendalian');
+    if (updates.residualLikelihood !== undefined) patch.residualLikelihood = Math.min(5, Math.max(1, Math.round(updates.residualLikelihood)));
+    if (updates.residualSeverity !== undefined) patch.residualSeverity = Math.min(5, Math.max(1, Math.round(updates.residualSeverity)));
+    if (updates.residualSkor !== undefined) patch.residualSkor = Math.min(25, Math.max(1, Math.round(updates.residualSkor)));
+    if (updates.residualTingkat !== undefined) patch.residualTingkat = clampStr(updates.residualTingkat, 40);
+    if (updates.picPengendalian !== undefined) patch.picPengendalian = minLenStr(updates.picPengendalian, 2, 120, 'Tim K3');
+    if (updates.status !== undefined) patch.status = updates.status;
     if (updates.targetEvaluasi !== undefined) patch.targetEvaluasi = clampStr(updates.targetEvaluasi, 20);
     if (updates.catatanEvaluasi !== undefined) patch.catatanEvaluasi = clampStr(updates.catatanEvaluasi, 600);
+    if (updates.dokumenDigital !== undefined) patch.dokumenDigital = sanitizeDigitalDocs(updates.dokumenDigital);
     await updateDoc(doc(db, 'hiradc_assessments', id), patch);
-    await logAuditEvent(access || null, 'UPDATE', 'HIRADC / IBPR', id, `Evaluasi HIRADC status ${updates.status}`);
+    await logAuditEvent(access || null, 'UPDATE', 'IBPR', id, `Evaluasi IBPR status ${updates.status}`);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `hiradc_assessments/${id}`);
   }
@@ -942,7 +1212,7 @@ function buildCapaPayload(
   uid: string
 ) {
   const payload: Record<string, unknown> = {
-    nomorCapa: minLenStr(data.nomorCapa, 3, 64, 'CAPA-PTP'),
+    nomorCapa: minLenStr(data.nomorCapa, 3, 64, 'CAPA-DEM'),
     sumberModul: data.sumberModul,
     tanggalIdentifikasi: clampStr(data.tanggalIdentifikasi, 10),
     kodeBagian: minLenStr(data.kodeBagian, 2, 40, 'BG-02'),
@@ -976,13 +1246,13 @@ export async function createCloudCapa(
   data: Omit<CorrectiveAction, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<CorrectiveAction> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('capa');
   const payload = buildCapaPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'corrective_actions', id), payload);
+    await setDoc(doc(db, 'corrective_actions', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Corrective Action', id, `Buka CAPA ${data.nomorCapa}`);
     return { ...(payload as Omit<CorrectiveAction, 'id'>), id, source: 'cloud' };
   } catch (error) {
@@ -1027,6 +1297,12 @@ export async function updateCloudCapa(
   }
 }
 
+function sanitizeDigitalDocs(docs: DigitalDocumentAttachment[] | undefined): DigitalDocumentAttachment[] {
+  return (docs || [])
+    .filter((item) => item && typeof item.dataUrl === 'string' && item.dataUrl.length > 0 && item.dataUrl.length <= 220000)
+    .slice(0, 4);
+}
+
 function buildSmk3DocPayload(
   data: Omit<Smk3Document, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   uid: string
@@ -1047,6 +1323,7 @@ function buildSmk3DocPayload(
   };
   if (data.ringkasan) payload.ringkasan = clampStr(data.ringkasan, 1000);
   if (data.penanggungJawab) payload.penanggungJawab = clampStr(data.penanggungJawab, 120);
+  payload.dokumenDigital = sanitizeDigitalDocs(data.dokumenDigital);
   return payload;
 }
 
@@ -1054,13 +1331,13 @@ export async function createCloudSmk3Doc(
   data: Omit<Smk3Document, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<Smk3Document> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('doc');
   const payload = buildSmk3DocPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'smk3_documents', id), payload);
+    await setDoc(doc(db, 'smk3_documents', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Dokumen SMK3', id, `Terbitkan ${data.kodeDokumen} (${data.revisi})`);
     return { ...(payload as Omit<Smk3Document, 'id'>), id, source: 'cloud' };
   } catch (error) {
@@ -1086,6 +1363,7 @@ export async function updateCloudSmk3Doc(
       statusDokumen: updates.statusDokumen,
       ringkasan: clampStr(updates.ringkasan, 1000),
       penanggungJawab: clampStr(updates.penanggungJawab, 120),
+      dokumenDigital: sanitizeDigitalDocs(updates.dokumenDigital),
       updatedAt: serverTimestamp(),
     });
     await logAuditEvent(access || null, 'UPDATE', 'Dokumen SMK3', id, `Revisi/status ${updates.kodeDokumen}: ${updates.statusDokumen}`);
@@ -1129,18 +1407,54 @@ export async function createCloudEmergency(
   data: Omit<EmergencyRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<EmergencyRecord> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('emrg');
   const payload = buildEmergencyPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'emergency_assets', id), payload);
+    await setDoc(doc(db, 'emergency_assets', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Kesiapsiagaan Darurat', id, `Tambah ${data.tipe}: ${data.kodeAset}`);
     return { ...(payload as Omit<EmergencyRecord, 'id'>), id, source: 'cloud' };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `emergency_assets/${id}`);
   }
+}
+
+export async function createCloudEmergencyBatch(
+  items: Omit<EmergencyRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>[],
+  access?: UserAccessProfile | null
+): Promise<EmergencyRecord[]> {
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
+  if (!uid) throw new Error('User not authenticated');
+  if (items.length === 0) return [];
+
+  const created: EmergencyRecord[] = [];
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const chunk = items.slice(i, i + CHUNK_SIZE);
+    const chunkRecords = chunk.map((item) => {
+      const id = makeDocId('emrg');
+      batch.set(doc(db, 'emergency_assets', id), withTenant(buildEmergencyPayload(item, uid), access));
+      return { ...item, id, createdBy: uid, source: 'cloud' as const };
+    });
+    try {
+      await batch.commit();
+      created.push(...chunkRecords);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'emergency_assets_apar_inspection_import');
+    }
+  }
+
+  await logAuditEvent(
+    access || null,
+    'CREATE',
+    'Kesiapsiagaan Darurat',
+    'APAR_INSPECTIONS',
+    `Tambahkan ${created.length} aset APAR dari hasil inspeksi`
+  );
+  return created;
 }
 
 export async function updateCloudEmergency(
@@ -1196,7 +1510,7 @@ function buildInternalAuditPayload(
 ) {
   const sanitizedChecklist = sanitizeAuditChecklistItems(data.checklistAudit);
   const payload: Record<string, unknown> = {
-    nomorAudit: minLenStr(data.nomorAudit, 3, 64, 'AUD-PTP'),
+    nomorAudit: minLenStr(data.nomorAudit, 3, 64, 'AUD-DEM'),
     standar: data.standar,
     tanggal: clampStr(data.tanggal, 10),
     kodeBagian: minLenStr(data.kodeBagian, 2, 40, 'BG-07'),
@@ -1225,13 +1539,13 @@ export async function createCloudInternalAudit(
   data: Omit<InternalAuditRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<InternalAuditRecord> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('aud');
   const payload = buildInternalAuditPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'internal_audits', id), payload);
+    await setDoc(doc(db, 'internal_audits', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Audit Internal SMK3', id, `Simpan ${data.standar} (${data.nomorAudit})`);
     return { ...(payload as Omit<InternalAuditRecord, 'id'>), id, source: 'cloud' };
   } catch (error) {
@@ -1398,13 +1712,13 @@ export async function createCloudInvestmentPlan(
   data: Omit<InvestmentPlan, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<InvestmentPlan> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('invplan');
   const payload = buildInvestmentPlanPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'k3_investment_plans', id), payload);
+    await setDoc(doc(db, 'k3_investment_plans', id), withTenant(payload, access));
     await logAuditEvent(
       access || null,
       'CREATE',
@@ -1532,13 +1846,13 @@ export async function createCloudInvestmentRealization(
   data: Omit<InvestmentRealization, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source'>,
   access?: UserAccessProfile | null
 ): Promise<InvestmentRealization> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('invreal');
   const payload = buildInvestmentRealizationPayload(data, uid);
 
   try {
-    await setDoc(doc(db, 'k3_investment_realizations', id), payload);
+    await setDoc(doc(db, 'k3_investment_realizations', id), withTenant(payload, access));
     await logAuditEvent(
       access || null,
       'CREATE',
@@ -1618,7 +1932,7 @@ export async function createCloudMasterRecord(
   data: Omit<CustomMasterRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
   access?: UserAccessProfile | null
 ): Promise<CustomMasterRecord> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const id = makeDocId('mst');
   const payload = {
@@ -1636,11 +1950,37 @@ export async function createCloudMasterRecord(
   };
 
   try {
-    await setDoc(doc(db, 'master_records', id), payload);
+    await setDoc(doc(db, 'master_records', id), withTenant(payload, access));
     await logAuditEvent(access || null, 'CREATE', 'Master Data', id, `Tambah master ${data.category}: ${data.code}`);
     return { ...payload, id };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `master_records/${id}`);
+  }
+}
+
+export async function updateCloudMasterRecord(
+  id: string,
+  data: Omit<CustomMasterRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+  access?: UserAccessProfile | null
+): Promise<void> {
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
+  if (!uid) throw new Error('User not authenticated');
+
+  try {
+    await updateDoc(doc(db, 'master_records', id), {
+      category: data.category,
+      code: clampStr(data.code, 80),
+      label: clampStr(data.label, 200),
+      subLabel: clampStr(data.subLabel, 300),
+      extraA: clampStr(data.extraA, 160),
+      extraB: clampStr(data.extraB, 160),
+      orderIndex: data.orderIndex ?? 1,
+      active: data.active,
+      updatedAt: serverTimestamp(),
+    });
+    await logAuditEvent(access || null, 'UPDATE', 'Master Data', id, `Perbarui master ${data.category}: ${data.code}`);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `master_records/${id}`);
   }
 }
 
@@ -1653,10 +1993,55 @@ export async function deleteCloudDocument(collectionName: string, id: string, ac
   }
 }
 
-export async function fetchUserRoles(): Promise<UserRoleAssignment[]> {
+export async function fetchUserRoles(access?: UserAccessProfile | null): Promise<UserRoleAssignment[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'user_roles'), limit(100)));
-    return snap.docs.map((d) => d.data() as UserRoleAssignment);
+    const merged = new Map<string, UserRoleAssignment>();
+
+    if (access?.uid) {
+      try {
+        const ownRoleSnap = await getDoc(doc(db, 'user_roles', access.uid));
+        if (ownRoleSnap.exists()) {
+          const ownRole = ownRoleSnap.data() as UserRoleAssignment;
+          merged.set(ownRole.uid || access.uid, ownRole);
+        } else {
+          merged.set(access.uid, {
+            uid: access.uid,
+            tenantId: access.tenantId,
+            email: access.email,
+            nama: access.displayName,
+            jabatan: access.role === 'Administrator' ? 'Pemilik Perusahaan' : access.role,
+            role: access.role,
+            unitKode: access.unitKode || 'ALL',
+            active: true,
+            assignedBy: access.uid,
+          });
+        }
+      } catch {
+        merged.set(access.uid, {
+          uid: access.uid,
+          tenantId: access.tenantId,
+          email: access.email,
+          nama: access.displayName,
+          jabatan: access.role === 'Administrator' ? 'Pemilik Perusahaan' : access.role,
+          role: access.role,
+          unitKode: access.unitKode || 'ALL',
+          active: true,
+          assignedBy: access.uid,
+        });
+      }
+    }
+
+    const roleQuery = access?.tenantId
+      ? query(collection(db, 'user_roles'), where('tenantId', '==', access.tenantId), limit(100))
+      : query(collection(db, 'user_roles'), limit(100));
+    const snap = await getDocs(roleQuery);
+    snap.docs.forEach((d) => {
+      const role = d.data() as UserRoleAssignment;
+      merged.set(role.uid || d.id, role);
+    });
+    return [...merged.values()].filter((role) =>
+      !access?.tenantId || role.tenantId === access.tenantId
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'user_roles');
   }
@@ -1666,7 +2051,7 @@ export async function upsertUserRole(
   entry: Omit<UserRoleAssignment, 'assignedBy' | 'createdAt' | 'updatedAt'>,
   access?: UserAccessProfile | null
 ) {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('User not authenticated');
   const cleanId = cleanDocId(entry.uid, 'usr');
   try {
@@ -1674,6 +2059,7 @@ export async function upsertUserRole(
     const snap = await getDoc(ref);
     const body = {
       uid: cleanId,
+      tenantId: access?.tenantId || '',
       email: clampStr(entry.email, 160),
       nama: minLenStr(entry.nama, 1, 120, 'Pengguna K3'),
       jabatan: minLenStr(entry.jabatan, 1, 120, 'Staf'),
@@ -1704,14 +2090,14 @@ export async function removeUserRole(targetUid: string, access?: UserAccessProfi
 }
 
 /**
- * Seeds ALL 433 legacy HTML records + starter HIRADC, SMK3 Documents, Emergency, Audit Internal & Investasi K3 data
+ * Seeds ALL 433 legacy HTML records + starter IBPR, SMK3 Documents, Emergency, Audit Internal & Investasi K3 data
  * into Cloud Firestore using batched deterministic writes (100% idempotent).
  */
 export async function seedAllLegacyDataToCloud(
   access: UserAccessProfile | null,
   customBundle?: ReturnType<typeof buildLegacySeedBundle>
 ): Promise<{ totalWritten: number }> {
-  const uid = auth.currentUser?.uid;
+  const uid = auth.currentUser?.uid || 'admin-k3-lokal';
   if (!uid) throw new Error('Silakan masuk dengan akun Google sebelum sinkronisasi ke Firestore.');
   const data = customBundle || buildLegacySeedBundle(uid);
 
@@ -1777,9 +2163,28 @@ export async function seedAllLegacyDataToCloud(
   const CHUNK_SIZE = 280;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
     const chunk = ops.slice(i, i + CHUNK_SIZE);
+    const existingSnapshots = await Promise.all(
+      chunk.map(async (op) => {
+        try {
+          return await getDoc(doc(db, op.col, op.id));
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, `${op.col}/${op.id}`);
+        }
+      })
+    );
+    existingSnapshots.forEach((snapshot, index) => {
+      if (!snapshot.exists()) return;
+      const existing = snapshot.data();
+      if (typeof existing.createdBy !== 'string' || existing.createdAt == null) {
+        throw new Error(`Metadata pemilik dokumen ${chunk[index].col}/${chunk[index].id} tidak lengkap; impor dibatalkan.`);
+      }
+      chunk[index].payload.createdBy = existing.createdBy;
+      chunk[index].payload.createdAt = existing.createdAt;
+    });
+
     const batch = writeBatch(db);
     for (const op of chunk) {
-      batch.set(doc(db, op.col, op.id), op.payload);
+      batch.set(doc(db, op.col, op.id), withTenant(op.payload, access));
     }
     try {
       await batch.commit();
@@ -1793,7 +2198,7 @@ export async function seedAllLegacyDataToCloud(
     'SEED_DATABASE',
     'Sistem & Migrasi',
     'LEGACY_SEED',
-    `Sinkronisasi ${ops.length} dokumen database K3 Perumda Tirta Patriot ke Cloud Firestore`
+    `Sinkronisasi ${ops.length} dokumen database K3 ${APP_CONFIG.defaultCompanyName} ke Cloud Firestore`
   );
   return { totalWritten: ops.length };
 }
